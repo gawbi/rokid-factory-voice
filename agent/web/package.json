@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "doctor": "bun run scripts/doctor.ts",
-    "dev": "next dev --webpack",
+    "dev": "next dev --webpack -H 127.0.0.1",
     "build": "next build",
     "start": "next start",
     "lint": "biome check .",
