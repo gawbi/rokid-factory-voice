@@ -1,6 +1,12 @@
-# Rokid × Agora 공장 관제 음성 데모 (맥북 쪽)
+# Rokid × Agora 공장 관제 음성 데모
 
-Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → Isaac Sim 중 앞쪽 절반.
+Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → Isaac Sim.
+두 노트북의 코드가 이 저장소에 같이 있다.
+
+- 앞쪽 절반(맥북): 안경 앱과 Agora 에이전트. `agent/`, `hud/`, `tools/`이고 이 README가 설명한다.
+- 뒤쪽 절반(우분투 GPU 노트북): MCP 서버 → ROS 2 → Isaac Sim. `robot/`이고 실행법은 [robot/README.md](robot/README.md)에 있다.
+  우분투 쪽에서 `git subtree`로 올리는 폴더라 맥북에서는 고치지 않는다.
+
 과제 원문은 [TASK.md](TASK.md).
 
 ![포스터. 안경에 한 말은 Agora를 거쳐 GPU 노트북의 Isaac Sim 로봇을 움직이고, 로봇 상태는 Agora를 거치지 않고 안경 화면으로 돌아온다](docs/poster.png)
