@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@yodaos-pkg/ink": "^0.20.1"
+  }
+}

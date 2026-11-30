@@ -1,0 +1,10 @@
+{
+  "name": "hud",
+  "version": "1.0.0",
+  "description": "공장 관제 안경 화면과 음성",
+  "type": "module",
+  "main": "app.js",
+  "dependencies": {
+    "@yodaos-pkg/agora-aiui-sdk": "file:../agora-aiui-sdk"
+  }
+}

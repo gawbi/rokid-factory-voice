@@ -16,9 +16,10 @@ type QuickstartPipelineMetricsProps = {
 
 const PIPELINES = {
 	pipeline: [
-		{ key: "stt", label: "Deepgram STT", metricTypes: ["stt", "asr"] },
+		{ key: "turn", label: "말끝→응답", metricTypes: ["turn"] },
+		{ key: "stt", label: "Ares STT", metricTypes: ["stt", "asr"] },
 		{ key: "llm", label: "OpenAI LLM", metricTypes: ["llm"] },
-		{ key: "tts", label: "MiniMax TTS", metricTypes: ["tts"] },
+		{ key: "tts", label: "OpenAI TTS", metricTypes: ["tts"] },
 	],
 	realtime: [
 		{

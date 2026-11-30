@@ -1,0 +1,16 @@
+# 비밀 값과 개인 설정
+.env
+.env*.local
+.claude/settings.local.json
+.claude/*.lock
+
+# 내려받거나 실행하면 생기는 것
+node_modules/
+venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# 안경 앱 묶음과 Studio 연결 정보. 묶음에는 hud/config.js 의 토큰이 그대로 들어간다
+*.aix
+.aix/

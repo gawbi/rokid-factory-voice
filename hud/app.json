@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "공장"
+  },
+  "permissions": [
+    "INTERNET",
+    "RECORD_AUDIO"
+  ],
+  "lifetime": "scene"
+}

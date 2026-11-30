@@ -206,6 +206,20 @@ export default function ConversationComponent({
 				ai.on(AgoraVoiceAIEvents.AGENT_METRICS, (_, metrics) => {
 					setAgentMetrics((prev) => [...prev, metrics].slice(-8));
 				});
+				ai.on(AgoraVoiceAIEvents.AGENT_TURN_FINISHED, (_, turn) => {
+					console.log("[turn]", turn.turnId, turn.e2eLatencyMs, turn.segmentedLatency);
+					setAgentMetrics((prev) =>
+						[
+							...prev,
+							{
+								type: "turn",
+								name: "e2e",
+								value: turn.e2eLatencyMs,
+								timestamp: turn.timestamp,
+							},
+						].slice(-8),
+					);
+				});
 				ai.on(AgoraVoiceAIEvents.MESSAGE_ERROR, (agentUserId, error) => {
 					addConnectionIssue({
 						id: `${Date.now()}-${agentUserId}-message-error-${error.code}`,
