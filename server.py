@@ -15,6 +15,7 @@ import hmac
 import json
 import math
 import os
+import random
 import threading
 import time
 from typing import Literal
@@ -98,6 +99,13 @@ def fire_sentence(fire: tuple[str, str]) -> str:
 def amr_on_fire(fire: tuple[str, str] | None) -> bool:
     """AMR이 불타는 중인가(분사가 끝나 복귀 단계면 이미 꺼진 것으로 본다)."""
     return bool(fire) and fire[0] == "amr" and fire[1] in ("dispatched", "spraying")
+
+
+def fire_announcement(before: tuple[str, str] | None, fire: tuple[str, str] | None) -> str | None:
+    """에이전트가 먼저 말할 문장: 불이 난 순간과 꺼진 순간에만. 맥북 fire_watch.py의 announcement와 같은 규칙."""
+    if fire and (before is None or (fire[1] == "returning" and before[1] != "returning")):
+        return fire_sentence(fire)
+    return None
 
 
 def compose_status(
@@ -350,6 +358,91 @@ async def status(request):
         await asyncio.sleep(0.2)
         snap = current_status()
     return JSONResponse(snap)
+
+
+# 안경에서 말하기: 안경 앱(agora-aiui-sdk 직접 연결)이 부르는 시작 도우미. 요청·응답 모양은 맥북 agent/server/src/server.py와 같다.
+# Agora 요금을 쓰므로 다른 경로와 똑같이 Bearer 토큰 뒤에 있다.
+WHIP_BASE_URL = os.environ.get("AGORA_WHIP_BASE_URL", "https://ap-webrtc-whip.ap.sd-rtn.com")
+voice_agent = None  # agent.Agent. AGORA_APP_ID가 없어도 로봇 도구는 돌아야 하므로 처음 쓸 때 만든다
+fire_task = None
+
+
+def get_voice_agent():
+    global voice_agent
+    if voice_agent is None:
+        os.environ.setdefault("MCP_ENDPOINT", f"https://{PUBLIC_HOST}/mcp")  # Agora 클라우드가 부르는 이 서버의 공개 주소
+        from agent import Agent  # 맥북 agent.py 사본. agora-agents가 없으면 여기서만 실패한다
+
+        voice_agent = Agent()
+    return voice_agent
+
+
+async def fire_watch():
+    """이 서버가 시작한 대화에 화재 시작과 진화 완료를 먼저 말한다. 대화가 없으면 끝난다."""
+    before = None
+    while voice_agent.has_sessions():
+        fire = robot.fire
+        if text := fire_announcement(before, fire):
+            await voice_agent.say(text)
+        before = fire
+        await asyncio.sleep(0.2)
+
+
+def voice_route(path):
+    """도우미 경로 공통: 설정·요청 오류를 HTML 오류 페이지 대신 JSON으로 돌려준다(안경 앱이 detail을 읽는다)."""
+
+    def register(handler):
+        @mcp.custom_route(path, methods=["POST"])
+        @functools.wraps(handler)
+        async def route(request):
+            try:
+                return JSONResponse(await handler(request))
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as e:
+                return JSONResponse({"detail": f"{type(e).__name__}: {e}"}, status_code=400)
+            except Exception as e:  # Agora 쪽 실패. 안경 앱에 이유를 보여 주고 서버는 계속 돈다
+                return JSONResponse({"detail": f"{type(e).__name__}: {e}"}, status_code=502)
+
+        return route
+
+    return register
+
+
+@voice_route("/whip_credentials")
+async def whip_credentials(request):
+    """안경 앱이 소리를 잇는 10분짜리 WHIP 자격. 이어서 같은 채널·계정으로 /startAgent(stringUid: true)를 부른다."""
+    from whip import create_whip_token
+
+    channel = f"mcp-{int(time.time())}-{random.randint(1000, 9999)}"
+    return {
+        "base_url": WHIP_BASE_URL,
+        "channel_name": channel,
+        "uid": str(random.randint(1000, 9999999)),
+        "agent_uid": random.randint(10000000, 99999999),
+        "token": create_whip_token(os.environ["AGORA_APP_ID"], os.environ["AGORA_APP_CERTIFICATE"], channel),
+    }
+
+
+@voice_route("/startAgent")
+async def start_agent(request):
+    global fire_task
+    body = await request.json()
+    result = await get_voice_agent().start(
+        channel_name=body["channelName"],
+        agent_uid=int(body["rtcUid"]),
+        user_uid=int(body["userUid"]),
+        output_audio_codec=(body.get("parameters") or {}).get("output_audio_codec"),
+        agent_mode=body.get("agentMode", "pipeline"),
+        string_uid=bool(body.get("stringUid", False)),
+    )
+    if fire_task is None or fire_task.done():
+        fire_task = asyncio.create_task(fire_watch())
+    return {"code": 0, "msg": "success", "data": result}
+
+
+@voice_route("/stopAgent")
+async def stop_agent(request):
+    await get_voice_agent().stop((await request.json())["agentId"])
+    return {"code": 0, "msg": "success"}
 
 
 def require_token(app, token: bytes):

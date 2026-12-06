@@ -1,0 +1,267 @@
+"""
+Agent — MCP Recipe
+
+High-level API for managing Agora Conversational AI Agents with OpenAI Pipeline
+or Realtime MCP tool calling. Agora cloud orchestrates the MCP server: the model
+emits a tool call, Agora invokes the public MCP_ENDPOINT, returns the result,
+and the model speaks it.
+
+Pipeline mode is managed by default and optionally accepts BYO OpenAI credentials.
+OPENAI_REALTIME_API_KEY is required only for Realtime mode.
+MCP_ENDPOINT must be PUBLIC — Agora cloud (not this server) calls it.
+"""
+import logging
+import os
+from typing import Any, Dict, Literal, Optional
+
+from agora_agent import Area, AsyncAgora
+from agora_agent.agentkit import Agent as AgoraAgent
+from agora_agent.agentkit.vendors import (
+    AresSTT,
+    OpenAI,
+    OpenAITTS,
+    OpenAIRealtime,
+)
+from mcp_config import build_mcp_servers
+
+logger = logging.getLogger("uvicorn.error")
+
+AGENT_GREETING = "공장 관제 보조입니다. 말씀하세요."
+AGENT_INSTRUCTIONS = """너는 공장 관제 보조다. 사용자는 스마트 안경을 쓴 현장 작업자다.
+항상 한국어로, 한두 문장으로 짧게 답한다. 목록이나 기호 없이 말로만 답한다.
+도구가 돌려주는 한국어 문장은 뜻을 바꾸지 말고 그대로 전한다.
+
+- 공장이나 로봇의 상황을 물으면 반드시 get_factory_status를 호출하고 그 결과만으로 답한다. 추측하지 않는다.
+- 로봇 이동 명령을 받으면 "로봇을 B 스테이션으로 보냅니다"처럼 스테이션 이름을 복창하고 move_robot을 호출한다.
+- 목적지는 A, B, C뿐이다. "에이"는 A, "비"는 B, "씨"는 C로 듣는다. 그 밖의 목적지이거나 불분명하면 도구를 호출하지 말고 어느 스테이션인지 되묻는다.
+- "주문 시작해", "주문 넣어", "상자 날라"처럼 주문이라는 말이 들어간 명령은 start_order 하나만 호출한다. move_robot을 B, C 순서로 부르는 것으로 대신하지 않는다.
+- "멈춰", "정지", "스톱", "서", "그만"처럼 멈추라는 말을 들으면 되묻거나 확인하지 말고 즉시 stop_all을 호출한 뒤 "정지했습니다"라고 답한다. 멈춘 뒤에도 이동이나 주문 명령을 받으면 그대로 실행한다.
+- 이상 상황을 표시하거나 해제하라는 말을 들으면 set_incident를 호출한다. kind는 "정체", "고장", "정상" 중 하나이고 "정상"이 해제다.
+- 이동과 주문은 접수만 되고 뒤에서 진행된다. 끝났는지 물으면 get_factory_status로 확인한다.
+- 도구 호출이 실패하면 실패했다고 그대로 말한다.
+"""
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1/chat/completions"
+AgentMode = Literal["pipeline", "realtime"]
+
+
+class Agent:
+    """
+    High-level wrapper for an Agora agent with Pipeline or Realtime MCP tools.
+
+    When the user asks what time it is, the selected model emits a tool call,
+    Agora invokes the mcp/ server at MCP_ENDPOINT, and the result is returned
+    to the model so it can speak the answer.
+
+    IMPORTANT: MCP_ENDPOINT must be publicly accessible for the Agora
+    Conversational AI Engine (cloud) to reach the mcp/ server. For local
+    development, use a tunnel (ngrok) — e.g. ngrok http 8000 — and paste
+    the public URL here.
+    """
+
+    def __init__(self):
+        self.app_id = os.getenv("AGORA_APP_ID")
+        self.app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
+        self.greeting = os.getenv("AGENT_GREETING", AGENT_GREETING)
+
+        # Pipeline is managed unless BYO credentials are supplied.
+        self.openai_api_key = os.getenv("OPENAI_API_KEY")
+        self.openai_base_url = os.getenv("OPENAI_BASE_URL")
+        self.openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        self.openai_realtime_api_key = os.getenv("OPENAI_REALTIME_API_KEY")
+        self.openai_realtime_model = os.getenv(
+            "OPENAI_REALTIME_MODEL", "gpt-realtime"
+        )
+        # MCP_ENDPOINT must be PUBLIC — Agora cloud calls the mcp/ server directly.
+        self.mcp_endpoint = os.getenv("MCP_ENDPOINT")
+        if not self.mcp_endpoint:
+            raise ValueError(
+                "MCP_ENDPOINT is required (public URL of your mcp/ server, "
+                "e.g. https://<tunnel>/mcp)"
+            )
+
+        if not self.app_id or not self.app_certificate:
+            raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
+
+        self.client = AsyncAgora(
+            area=Area.AP,  # closest gateway to Korea
+            app_id=self.app_id,
+            app_certificate=self.app_certificate,
+        )
+
+        # Track active sessions by agent_id
+        self._sessions: Dict[str, Any] = {}
+
+    async def start(
+        self,
+        channel_name: str,
+        agent_uid: int,
+        user_uid: int,
+        output_audio_codec: Optional[str] = None,
+        agent_mode: AgentMode = "pipeline",
+        string_uid: bool = False,
+    ) -> Dict[str, Any]:
+        """Start a Pipeline or Realtime agent with MCP tool calling."""
+        if not channel_name or not str(channel_name).strip():
+            raise ValueError("channel_name is required and cannot be empty")
+        if agent_uid <= 0:
+            raise ValueError("agent_uid is required and cannot be empty")
+        if user_uid <= 0:
+            raise ValueError("user_uid is required and cannot be empty")
+        if agent_mode not in ("pipeline", "realtime"):
+            raise ValueError("agent_mode must be 'pipeline' or 'realtime'")
+        if agent_mode == "realtime" and not self.openai_realtime_api_key:
+            raise ValueError("OPENAI_REALTIME_API_KEY is required for realtime mode")
+
+        mcp_servers = build_mcp_servers(self.mcp_endpoint, token=os.getenv("MCP_TOKEN"))
+
+        parameters = {
+            "audio_scenario": "chorus",  # web client — ultra-low-latency chorus profile
+            "data_channel": "rtm",
+            "enable_error_message": True,
+            "enable_metrics": True,
+        }
+        if isinstance(output_audio_codec, str) and output_audio_codec.strip():
+            parameters["output_audio_codec"] = output_audio_codec.strip()
+
+        agent_options = {
+            "client": self.client,
+            "greeting": self.greeting,
+            "failure_message": "Please wait a moment.",
+            "max_history": 50,
+            "advanced_features": {"enable_rtm": True},
+            "parameters": parameters,
+        }
+        if agent_mode == "pipeline":
+            agent_options["turn_detection"] = {
+                # Also sets the ASR language. Korean has no semantic end-of-speech,
+                # so end_of_speech below must stay "vad".
+                "language": "ko-KR",
+                "config": {
+                    "speech_threshold": 0.5,
+                    "start_of_speech": {
+                        "mode": "vad",
+                        "vad_config": {
+                            "interrupt_duration_ms": 160,
+                            "prefix_padding_ms": 300,
+                        },
+                    },
+                    "end_of_speech": {
+                        "mode": "vad",
+                        "vad_config": {
+                            "silence_duration_ms": 480,
+                        },
+                    },
+                },
+            }
+        agora_agent = AgoraAgent(**agent_options)
+
+        if agent_mode == "pipeline":
+            llm_options = {
+                "model": self.openai_model,
+                "system_messages": [{"role": "system", "content": AGENT_INSTRUCTIONS}],
+                "mcp_servers": mcp_servers,
+                "greeting_message": self.greeting,
+            }
+            if self.openai_api_key:
+                llm_options["api_key"] = self.openai_api_key
+                llm_options["base_url"] = (
+                    self.openai_base_url or DEFAULT_OPENAI_BASE_URL
+                )
+            llm = OpenAI(**llm_options)
+            stt = AresSTT(keywords=["스테이션", "로봇", "정지", "주문", "멈춰"])
+            # Agora docs name no Korean voice; managed tts-1 is multilingual.
+            tts = OpenAITTS(voice="alloy")
+            agora_agent = (
+                agora_agent.with_stt(stt).with_llm(llm).with_tts(tts).with_tools()
+            )
+        else:
+            mllm = OpenAIRealtime(
+                api_key=self.openai_realtime_api_key,
+                model=self.openai_realtime_model,
+                instructions=AGENT_INSTRUCTIONS,
+                greeting_message=self.greeting,
+                failure_message="Please wait a moment.",
+                turn_detection={"mode": "server_vad"},
+                mcp_servers=mcp_servers,
+            )
+            agora_agent = agora_agent.with_mllm(mllm).with_tools()
+
+        session = agora_agent.create_async_session(
+            channel=channel_name,
+            agent_uid=str(agent_uid),
+            remote_uids=[str(user_uid)],
+            # WHIP clients (the glasses) join as string accounts; the web SDK page uses numbers.
+            enable_string_uid=string_uid,
+            idle_timeout=30,
+            expires_in=3600,
+        )
+
+        logger.info(
+            "Starting MCP agent channel=%s agent_uid=%s user_uid=%s mode=%s mcp_endpoint=%s",
+            channel_name,
+            agent_uid,
+            user_uid,
+            agent_mode,
+            self.mcp_endpoint,
+        )
+
+        try:
+            agent_id = await session.start()
+        except Exception:
+            logger.exception(
+                "Failed to start MCP agent channel=%s agent_uid=%s user_uid=%s",
+                channel_name,
+                agent_uid,
+                user_uid,
+            )
+            raise
+
+        # Save session for later stop
+        self._sessions[agent_id] = session
+
+        logger.info(
+            "Started MCP agent agent_id=%s channel=%s",
+            agent_id,
+            channel_name,
+        )
+
+        return {
+            "agent_id": agent_id,
+            "channel_name": channel_name,
+            "status": "started",
+            "agent_mode": agent_mode,
+        }
+
+    def has_sessions(self) -> bool:
+        return bool(self._sessions)
+
+    async def say(self, text: str) -> None:
+        """Make every running agent speak a sentence now, cutting into whatever it was saying."""
+        for agent_id, session in list(self._sessions.items()):
+            try:
+                # Not interruptable: an alarm must not be cut off by background noise.
+                await session.say(text, priority="INTERRUPT", interruptable=False)
+                logger.info("Said to agent_id=%s: %s", agent_id, text)
+            except Exception:
+                logger.warning("Failed to say to agent_id=%s", agent_id, exc_info=True)
+
+    async def stop(self, agent_id: str) -> None:
+        """Stop a running agent. Falls back to the stateless client path."""
+        if not agent_id or not str(agent_id).strip():
+            raise ValueError("agent_id is required and cannot be empty")
+
+        session = self._sessions.pop(agent_id, None)
+        if session:
+            try:
+                await session.stop()
+                logger.info("Stopped agent from active session agent_id=%s", agent_id)
+                return
+            except Exception:
+                logger.warning(
+                    "Failed to stop agent from active session; falling back agent_id=%s",
+                    agent_id,
+                    exc_info=True,
+                )
+
+        logger.info("Stopping agent through client.stop_agent agent_id=%s", agent_id)
+        await self.client.stop_agent(agent_id)

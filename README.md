@@ -31,6 +31,7 @@ ngrok 무료 계정을 만들고 authtoken을 등록한다(주소가 재시작�
 
 ```bash
 ngrok config add-authtoken <대시보드의 토큰>
+uv pip install --python .venv/bin/python 'agora-agents>=2.10'   # 안경 말하기 시작 도우미용 (2.16.0에서 확인)
 ```
 
 ## 실행
@@ -71,6 +72,21 @@ MCP 도구와 같은 주소와 토큰을 쓰는 읽기 전용 JSON이다. 브라
 - `GET /status?since=<version>`은 상태가 바뀌거나 25초가 지날 때까지 기다렸다가 답한다. 받은 `version`을 다음 요청에 넣어 반복하면 변화가 있을 때만 요청이 생긴다.
 - ngrok 무료 플랜은 월 20,000요청이다. 1초 폴링이면 약 5시간 반에 바닥나고, 그러면 같은 터널의 음성 도구도 막힐 수 있다. HUD는 롱폴링으로 읽는다.
 - 브라우저에서 부를 때는 `ngrok-skip-browser-warning` 헤더를 붙인다. 없으면 ngrok 경고 페이지가 온다.
+
+## 안경에서 말하기: 시작 도우미
+
+안경 앱(`agora-aiui-sdk` 직접 연결)은 이 서버의 공개 주소로 Agora 대화를 시작한다. 요청과 응답 모양은 맥북 `agent/server/src/server.py`와 같고, 다른 경로와 똑같이 Bearer 토큰이 필요하다(Agora 요금을 쓴다).
+
+| 경로 | 하는 일 |
+|---|---|
+| `POST /whip_credentials` | 새 채널 이름, 사용자 계정(문자열), 에이전트 계정, 10분짜리 WHIP 토큰 |
+| `POST /startAgent` | `{"channelName", "rtcUid", "userUid", "stringUid": true}`로 그 채널에 에이전트를 켠다 |
+| `POST /stopAgent` | `{"agentId"}`로 끈다 |
+
+- `.env`에 `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`가 있어야 한다. 없어도 로봇 도구는 그대로 돈다.
+- 에이전트는 Agora 관리형 LLM·음성인식(`ko-KR`)·음성합성을 쓰고, 도구는 이 서버의 `/mcp`를 부른다.
+- 이 서버가 켠 대화에는 화재가 나고 꺼지는 순간 에이전트가 먼저 말한다(Agora speak). 맥북 브라우저로 켠 대화에는 맥북이 같은 일을 한다.
+- `whip.py`, `agent.py`, `mcp_config.py`는 맥북 `agent/server/src/`의 사본이다(`ca2a63f`). 고칠 때는 맥북 쪽과 함께 고친다.
 
 ## 터미널에서 확인
 
@@ -115,8 +131,9 @@ URL=https://<공개 주소>/mcp ./call.sh start_order      # 공개 주소로
 | `sim.py` | Isaac Sim 씬. `--capture logs/view.png`를 주면 5초마다 화면을 저장한다 |
 | `scenario.py` | 팔, 컨베이어, 팔레트, 상자와 그 움직임 |
 | `firefighter.py` | 화재 버튼 패널, 로봇에 붙는 Flow 불, 소화기를 멘 Spot과 출동·분사·복귀 |
-| `server.py` | MCP 도구, ROS 2 노드, 이동 제어기, 주문 진행, 토큰 검사 |
-| `.env` | `MCP_TOKEN`. 커밋하지 않는다 |
+| `server.py` | MCP 도구, ROS 2 노드, 이동 제어기, 주문 진행, 토큰 검사, 안경 말하기 시작 도우미 |
+| `whip.py`, `agent.py`, `mcp_config.py` | 맥북 쪽 사본: WHIP 토큰, Agora 에이전트 시작, MCP 연결 설정 |
+| `.env` | `MCP_TOKEN`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`. 커밋하지 않는다 |
 
 ## 문제가 생기면
 
