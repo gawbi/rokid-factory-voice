@@ -31,7 +31,8 @@ const TEXT = {
     fire: { dispatched: '출동', spraying: '진화 중', returning: '진화 완료' },
     robot: {},
     kind: {},
-    label: { where: '위치', order: '주문', step1: 'B 싣기', step2: 'C 내리기', running: '진행 중', fire: '화재', me: '나', ai: 'AI' },
+    label: { where: '위치', order: '주문', step1: 'B 싣기', step2: 'C 내리기', running: '진행 중', fire: '화재', me: '나', ai: 'AI',
+      stop: '쓸면 정지', stopHint: '누르면 말하기 · 쓸어 넘기면 정지', stopSent: '정지 보냄', stopFailed: '정지 실패' },
   },
   en: {
     code: 'EN',
@@ -52,7 +53,8 @@ const TEXT = {
     // 서버가 주는 로봇 이름과 이상 상황 종류는 한국어라서 여기서 옮긴다
     robot: { amr: 'TRANSPORT ROBOT', load_arm: 'ARM AT B', unload_arm: 'ARM AT C' },
     kind: { 정체: 'JAM', 고장: 'FAULT' },
-    label: { where: 'LOCATION', order: 'ORDER', step1: 'LOAD AT B', step2: 'UNLOAD AT C', running: 'IN PROGRESS', fire: 'FIRE', me: 'YOU', ai: 'AI' },
+    label: { where: 'LOCATION', order: 'ORDER', step1: 'LOAD AT B', step2: 'UNLOAD AT C', running: 'IN PROGRESS', fire: 'FIRE', me: 'YOU', ai: 'AI',
+      stop: 'SWIPE = STOP', stopHint: 'Press to talk · Swipe to STOP', stopSent: 'STOP SENT', stopFailed: 'STOP FAILED' },
   },
   zh: {
     code: '中文',
@@ -72,7 +74,8 @@ const TEXT = {
     fire: { dispatched: '消防出动', spraying: '灭火中', returning: '已扑灭' },
     robot: { amr: '运输机器人', load_arm: 'B站机械臂', unload_arm: 'C站机械臂' },
     kind: { 정체: '拥堵', 고장: '故障' },
-    label: { where: '位置', order: '订单', step1: 'B 装货', step2: 'C 卸货', running: '进行中', fire: '火灾', me: '我', ai: 'AI' },
+    label: { where: '位置', order: '订单', step1: 'B 装货', step2: 'C 卸货', running: '进行中', fire: '火灾', me: '我', ai: 'AI',
+      stop: '滑动停止', stopHint: '按下说话 · 滑动停止', stopSent: '已发送停止', stopFailed: '停止失败' },
   },
 };
 const LANGUAGES = ['en', 'zh', 'ko'];
@@ -95,7 +98,7 @@ function toView(s) {
       conn: 'off', connLabel: T.conn.robot, where: '-', state: '', stateKind: 'none', cargo: '',
       stations: STATIONS.map((name) => ({ name, role: T.role[name], cls: '', flag: '' })),
       marker: 'none', segAB: '', segBC: '', showOrder: false, alert: '', fire: '',
-      hasUser: false, hasAgent: false, noTalk: true,
+      hasUser: false, hasAgent: false, noTalk: true, canStop: false, swipeCls: '',
     };
   }
   const at = s.robot_at || '';
@@ -139,7 +142,11 @@ function toView(s) {
   const talk = s.talk || {};
   // 운반 로봇에 불이 나면 서버가 그 자리에 세운다. 그때는 대기가 아니라 정지로 보여 준다
   const stateKind = s.halted || (s.fire && s.fire.robot === 'amr') ? 'halt' : going ? 'move' : 'idle';
+  // 로봇이 가는 중이거나 주문이 진행 중일 때는 쓸어 넘기기가 언어 바꾸기가 아니라 비상 정지다
+  const canStop = Boolean(going || s.order) && !s.halted;
   return {
+    canStop,
+    swipeCls: canStop ? 'stop' : '',
     conn: 'ok',
     connLabel: T.conn.ok,
     where: going
@@ -179,6 +186,8 @@ let agentId = null;
 let talkRun = 0;
 // 안경은 카드(_current)에서는 소리를 내지 못한다. 카드를 두 번 눌러 전체 화면(_blank)이 되어야 말할 수 있다.
 let target = '';
+// 비상 정지를 보낸 뒤 잠깐은 쓸어 넘기기를 버린다. 정지 직후의 손짓이 언어 바꾸기로 넘어가지 않게 한다.
+let swipeQuietUntil = 0;
 // 안경 다리를 한 번 눌러도 신호가 여럿 온다: 키 신호(GlobalHook, Enter)에 더해 버튼 tap 도 함께 온다
 // (실제 안경에서 2026-12-06 확인, 주최 측 예제도 같은 이유로 막는다). 하나를 처리한 뒤 1초 동안은 다음 신호를 버린다.
 let quietUntil = 0;
@@ -196,6 +205,23 @@ async function helper(path, body) {
   });
   if (!res.ok) throw new Error(`${path} ${res.status}`);
   return res.json();
+}
+
+// 비상 정지: 음성과 에이전트를 거치지 않고 MCP 서버의 stop_all 을 바로 부른다(도구 이름과 인자는 고정 규격 그대로).
+// 서버가 준비 절차 없이 한 번의 요청을 받는 것을 2026-12-06에 확인했다. 멈췄는지는 /status 의 halted 로 화면에 나타난다.
+async function stopAll() {
+  const res = await fetch(`${config.helperURL}/mcp`, {
+    method: 'POST',
+    timeout: 8000,
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${config.helperToken}`,
+      'ngrok-skip-browser-warning': '1',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stop_all', arguments: {} } }),
+  });
+  if (!res.ok) throw new Error(`stop_all ${res.status}`);
 }
 
 export default {
@@ -224,6 +250,9 @@ export default {
     talkUser: '',
     talkAgent: '',
     hint: T.hint.off,
+    canStop: false,
+    swipeCls: '',
+    stopNote: '',
     talk: 'off',
     talkLabel: T.talk.off,
   },
@@ -251,8 +280,10 @@ export default {
       return;
     }
     if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
-      event.preventDefault(); // 기본 동작(화면 넘기기) 대신 언어를 바꾼다
-      this.nextLanguage(event.code === 'ArrowUp' ? -1 : 1);
+      event.preventDefault(); // 기본 동작(화면 넘기기) 대신 정지하거나 언어를 바꾼다
+      if (Date.now() < swipeQuietUntil) return;
+      if (this.data.canStop) this.emergencyStop();
+      else this.nextLanguage(event.code === 'ArrowUp' ? -1 : 1);
       return;
     }
     // 누르기는 기기에 따라 Enter 로도 GlobalHook 으로도 온다. GlobalHook 은 다른 손짓에도 오므로 켤 때만 받는다.
@@ -264,6 +295,19 @@ export default {
     target = next;
     if (next !== '_blank') this.stopTalk();
     else if (this.data.talk === 'card') this.showTalk('off');
+  },
+  async emergencyStop() {
+    swipeQuietUntil = Date.now() + 2000;
+    this.setData({ stopNote: T.label.stopSent });
+    try {
+      await stopAll();
+    } catch (e) {
+      console.error('stop', e);
+      swipeQuietUntil = 0; // 실패하면 곧바로 다시 쓸 수 있어야 한다
+      this.setData({ stopNote: T.label.stopFailed });
+    }
+    await sleep(2000);
+    this.setData({ stopNote: '' });
   },
   // 화면 글자를 다음 언어로 바꾼다. 대화 중이었으면 새 언어로 다시 시작한다(에이전트의 듣는 언어는 켤 때 정해진다).
   async nextLanguage(step) {
@@ -386,7 +430,7 @@ export default {
       <view class="conn">
         <view class="dot {{ conn }}"></view>
         <text class="conn-label">{{ connLabel }}</text>
-        <view class="lang"><text class="lang-text">{{ langLabel }}</text></view>
+        <view class="lang {{ swipeCls }}"><text class="lang-text {{ swipeCls }}">{{ stopNote ? stopNote : canStop ? L.stop : langLabel }}</text></view>
       </view>
       <view class="top-right">
         <view ink:if="{{ alert }}" class="alert">
@@ -463,7 +507,7 @@ export default {
         <text class="who">{{ L.ai }}</text>
         <text class="said agent">{{ talkAgent }}</text>
       </view>
-      <text ink:if="{{ noTalk }}" class="hint">{{ hint }}</text>
+      <text ink:if="{{ noTalk }}" class="hint">{{ canStop ? L.stopHint : hint }}</text>
     </view>
   </view>
 </page>
@@ -552,6 +596,15 @@ export default {
   color: rgba(64, 255, 94, 0.72);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* 쓸면 정지일 때: 테두리를 밝게, 글자를 가장 밝게 해서 언어 표시와 구별한다 */
+.lang.stop {
+  border: 1px solid #40ff5e;
+}
+
+.lang-text.stop {
+  color: #40ff5e;
 }
 
 .top-right {
