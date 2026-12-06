@@ -33,9 +33,19 @@ token = env["MCP_TOKEN"]
 if not base.startswith("https://") or not token:
     sys.exit("MCP_ENDPOINT 는 https 주소여야 하고 MCP_TOKEN 이 있어야 한다 (agent/server/.env.local)")
 
+# 묶음에 넣는 것만 옮긴다(주최 측 공식 예제의 pack-agent.js 와 같은 방식).
+# .aix/agent-id 가 같이 가야 Studio 에서 같은 앱으로 갱신된다. 음성 SDK 는 lib/agora-aiui 에 있다.
+PARTS = ["app.js", "app.json", "package.json", "config.js", "pages", "lib", ".aix"]
+
 with tempfile.TemporaryDirectory() as tmp:
     app = Path(tmp) / "hud"
-    shutil.copytree(ROOT / "hud", app)  # .aix/agent-id 도 같이 간다: Studio 에서 같은 앱으로 갱신된다
+    app.mkdir()
+    for name in PARTS:
+        source = ROOT / "hud" / name
+        if source.is_dir():
+            shutil.copytree(source, app / name)
+        elif source.exists():
+            shutil.copy2(source, app / name)
     config = app / "config.js"
     text = config.read_text()
     for name, value in (("statusURL", f"{base}/status"), ("statusToken", token), ("helperURL", base), ("helperToken", token), ("microphoneMode", MIC)):
@@ -43,12 +53,13 @@ with tempfile.TemporaryDirectory() as tmp:
         if count != 1:
             sys.exit(f"hud/config.js 에서 {name} 을 찾지 못했다")
     config.write_text(text)
-    subprocess.run(["npx", "-y", "@yodaos-pkg/aix-cli@0.13.0", "pack", str(app), "-o", str(OUT)], check=True)
+    subprocess.run(["npx", "-y", "@yodaos-pkg/aix-cli@0.13.0", "pack", str(app), "-o", str(OUT), "-O"], check=True)
 
 with zipfile.ZipFile(OUT) as bundle:
     packed = bundle.read("config.js").decode()
     names = bundle.namelist()
 assert base in packed and "localhost" not in packed, "묶음의 설정에 공개 주소가 들어가지 않았다"
 assert MIC in packed, "묶음의 설정에 마이크 방식이 들어가지 않았다"
-assert any(n.startswith("node_modules/@yodaos-pkg/agora-aiui-sdk/") for n in names), "묶음에 음성 SDK 가 없다"
+assert "lib/agora-aiui/session.js" in names, "묶음에 음성 SDK 가 없다"
+assert not any(n.endswith(".d.ts") or n.startswith("node_modules/") for n in names), "Studio 가 거절하는 파일이 묶음에 들어갔다"
 print(f"{OUT.name}: 파일 {len(names)}개, 접속 주소 {base}, 마이크 {MIC} (토큰이 들어 있다. 공유하지 않는다)")

@@ -6,7 +6,7 @@
 </script>
 
 <script setup>
-import { createAgoraVoiceSession } from '@yodaos-pkg/agora-aiui-sdk/voice';
+import { createAgoraVoiceSession } from '../../lib/agora-aiui/voice.js';
 import config from '../../config.js';
 
 const RETRY_MS = 5000;

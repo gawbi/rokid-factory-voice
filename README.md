@@ -20,12 +20,13 @@ Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → Isaac S
 ## 받기
 
 ```bash
-git clone --recurse-submodules https://github.com/gawbi/rokid-factory-voice.git
-cd rokid-factory-voice/hud && npm install --install-links --ignore-scripts   # 안경 앱이 쓰는 SDK를 hud/node_modules 에 복사한다
+git clone https://github.com/gawbi/rokid-factory-voice.git
 ```
 
-- `agora-aiui-sdk/`는 Rokid의 [agora-aiui-sdk](https://github.com/yodaos-project/agora-aiui-sdk)를 서브모듈로 연결한 것이다.
-  `--recurse-submodules` 없이 받았다면 `git submodule update --init`을 실행한다.
+- 안경 앱이 쓰는 음성 SDK는 `hud/lib/agora-aiui/`에 들어 있어 따로 설치할 것이 없다. 주최 측 공식 예제
+  [rokid-agora-seoul-guide](https://github.com/shczhen/rokid-agora-seoul-guide)(`ef644f2`, MIT)의 `src/`에서 실행에 필요한 파일 아홉 개를 가져왔다.
+  주최 측이 실제 안경에서 확인한 판이고, AIUI Studio가 받아 주는 구조(앱 안의 `lib/`)다.
+- `agora-aiui-sdk/`는 Rokid의 원본 SDK를 참고용 서브모듈로 연결해 둔 것이다. 받지 않아도 앱은 돈다.
 - 저장소에 없는 것: 비밀 값이 든 `agent/server/.env.local`(아래 1단계에서 만든다)과 안경 앱 묶음 `hud.aix`.
   묶음에는 `hud/config.js`의 토큰이 그대로 들어가므로 올리지 않는다. 같은 이유로 `hud/config.js`에 실제 토큰을 넣은 채 커밋하지 않는다.
 
@@ -292,7 +293,7 @@ Rokid가 낸 `yodaos-project/agora-aiui-sdk`(이 폴더의 `agora-aiui-sdk/`에 
 
 #### 안경 앱의 말하기 (2026-11-29 추가)
 
-`hud/`에 SDK를 넣었다(`hud/node_modules/@yodaos-pkg/agora-aiui-sdk`, 이 폴더의 `agora-aiui-sdk/`에서 설치).
+`hud/`에 SDK를 넣었다(`hud/lib/agora-aiui/`).
 화면 오른쪽 위의 `TALK` 단추가 그 표시다. 안경 다리를 한 번 누르면 켜지고, 다시 누르면 꺼진다.
 누르기는 기기에 따라 `Enter`로도 `GlobalHook`으로도 오고 한 번에 둘 다 올 수도 있어서, 주최 측 공식 예제처럼 처리했다.
 켤 때는 둘 다 받고 끌 때는 `Enter`만 받으며, 하나를 처리한 뒤 1초 동안은 다음 신호를 버린다. 대화 중에 뒤로 가면(`Backspace`) 에이전트를 먼저 끄고 화면을 닫는다.
@@ -356,6 +357,14 @@ Studio 쪽 절반은 해 두었다(2026-11-29): `hud/`를 묶은 `hud.aix`를 "N
 이름 "Factory HUD", 분류 Work로 "Package and Save"까지 눌러 "Debug version ready"가 떴다. 초안(Draft)이고
 심사 제출은 하지 않았다. 올린 것은 토큰이 없는 `localhost` 버전이라 안경에서는 `연결 끊김`이 뜬다.
 실제로 쓰려면 주소와 토큰을 넣어 다시 묶어 올려야 하는데, 그러면 토큰이 Rokid 서버에 올라간다.
+
+2026-12-06에 사용자 승인을 받고 실제 주소와 토큰이 든 `hud-glasses.aix`(약 26KB)를 올렸다. Studio 1.4.0에서는 왼쪽에서 Factory HUD를 고른 뒤
+Device Debug 탭 아래쪽의 `Upload AIX package`로 올린다. 올리고 나서 `Debug version ready`가 됐고, 묶음 정보의 MD5가 맥북 파일과 같았다.
+
+- 묶음에 `.d.ts`나 `node_modules`가 들어 있으면 Studio 검사에서 거절된다(`Invalid JS/TS: Expected from but found string`).
+  그래서 SDK를 `hud/lib/agora-aiui/`의 `.js` 파일만으로 두었다.
+- `Repackage and Save`는 누르지 않았다. Studio에 남아 있는 11-29의 옛 소스로 다시 묶일 수 있다.
+- 토큰은 우분투 서버의 `MCP_TOKEN`이다. 대회가 끝나면 새 값으로 바꾼다.
 
 Studio(웹)에서 묶어 저장한 뒤, Hi Rokid 앱의 설정 → 개발자 옵션 → AIUI → "안경 리소스 업데이트"로 받는다.
 안경이 Hi Rokid 앱과 연결돼 있어야 한다.
