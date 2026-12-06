@@ -28,11 +28,12 @@ const TEXT = {
     cargo: { loading: '싣는 중', loaded: '상자 실음', unloading: '내리는 중' },
     role: { A: '대기', B: '싣기', C: '내리기' },
     end: { done: '완료', stopped: '중단', cancelled: '취소' },
-    fire: { dispatched: '출동', spraying: '진화 중', returning: '진화 완료' },
+    fire: { waiting: '출동 승인 대기', dispatched: '출동', spraying: '진화 중', returning: '진화 완료' },
     robot: {},
     kind: {},
     label: { where: '위치', order: '주문', step1: 'B 싣기', step2: 'C 내리기', running: '진행 중', fire: '화재', me: '나', ai: 'AI',
-      stop: '쓸면 정지', stopHint: '누르면 말하기 · 쓸어 넘기면 정지', stopSent: '정지 보냄', stopFailed: '정지 실패' },
+      stop: '쓸면 정지', stopHint: '누르면 말하기 · 쓸어 넘기면 정지', stopSent: '정지 보냄', stopFailed: '정지 실패',
+      send: '누르면 출동', sendHint: '안경 다리를 누르면 소방 로봇 출동', sendSent: '출동 보냄', sendFailed: '출동 실패' },
   },
   en: {
     code: 'EN',
@@ -49,12 +50,13 @@ const TEXT = {
     cargo: { loading: 'LOADING', loaded: 'BOX ON BOARD', unloading: 'UNLOADING' },
     role: { A: 'HOME', B: 'LOAD', C: 'UNLOAD' },
     end: { done: 'DONE', stopped: 'STOPPED', cancelled: 'CANCELLED' },
-    fire: { dispatched: 'RESPONDING', spraying: 'EXTINGUISHING', returning: 'FIRE OUT' },
+    fire: { waiting: 'CONFIRM DISPATCH', dispatched: 'RESPONDING', spraying: 'EXTINGUISHING', returning: 'FIRE OUT' },
     // 서버가 주는 로봇 이름과 이상 상황 종류는 한국어라서 여기서 옮긴다
     robot: { amr: 'TRANSPORT ROBOT', load_arm: 'ARM AT B', unload_arm: 'ARM AT C' },
     kind: { 정체: 'JAM', 고장: 'FAULT' },
     label: { where: 'LOCATION', order: 'ORDER', step1: 'LOAD AT B', step2: 'UNLOAD AT C', running: 'IN PROGRESS', fire: 'FIRE', me: 'YOU', ai: 'AI',
-      stop: 'SWIPE = STOP', stopHint: 'Press to talk · Swipe to STOP', stopSent: 'STOP SENT', stopFailed: 'STOP FAILED' },
+      stop: 'SWIPE = STOP', stopHint: 'Press to talk · Swipe to STOP', stopSent: 'STOP SENT', stopFailed: 'STOP FAILED',
+      send: 'PRESS = DISPATCH', sendHint: 'Press the temple to send the fire robot', sendSent: 'DISPATCH SENT', sendFailed: 'DISPATCH FAILED' },
   },
   zh: {
     code: '中文',
@@ -71,11 +73,12 @@ const TEXT = {
     cargo: { loading: '装货中', loaded: '已载货', unloading: '卸货中' },
     role: { A: '待命', B: '装货', C: '卸货' },
     end: { done: '完成', stopped: '已中断', cancelled: '已取消' },
-    fire: { dispatched: '消防出动', spraying: '灭火中', returning: '已扑灭' },
+    fire: { waiting: '等待确认出动', dispatched: '消防出动', spraying: '灭火中', returning: '已扑灭' },
     robot: { amr: '运输机器人', load_arm: 'B站机械臂', unload_arm: 'C站机械臂' },
     kind: { 정체: '拥堵', 고장: '故障' },
     label: { where: '位置', order: '订单', step1: 'B 装货', step2: 'C 卸货', running: '进行中', fire: '火灾', me: '我', ai: 'AI',
-      stop: '滑动停止', stopHint: '按下说话 · 滑动停止', stopSent: '已发送停止', stopFailed: '停止失败' },
+      stop: '滑动停止', stopHint: '按下说话 · 滑动停止', stopSent: '已发送停止', stopFailed: '停止失败',
+      send: '按下出动', sendHint: '按下镜腿派出消防机器人', sendSent: '已发送出动', sendFailed: '出动失败' },
   },
 };
 const LANGUAGES = ['en', 'zh', 'ko'];
@@ -98,7 +101,7 @@ function toView(s) {
       conn: 'off', connLabel: T.conn.robot, where: '-', state: '', stateKind: 'none', cargo: '',
       stations: STATIONS.map((name) => ({ name, role: T.role[name], cls: '', flag: '' })),
       marker: 'none', segAB: '', segBC: '', showOrder: false, alert: '', fire: '',
-      hasUser: false, hasAgent: false, noTalk: true, canStop: false, swipeCls: '',
+      hasUser: false, hasAgent: false, noTalk: true, swipe: '', swipeCls: '', swipeLabel: '', swipeHint: '',
     };
   }
   const at = s.robot_at || '';
@@ -142,11 +145,14 @@ function toView(s) {
   const talk = s.talk || {};
   // 운반 로봇에 불이 나면 서버가 그 자리에 세운다. 그때는 대기가 아니라 정지로 보여 준다
   const stateKind = s.halted || (s.fire && s.fire.robot === 'amr') ? 'halt' : going ? 'move' : 'idle';
-  // 로봇이 가는 중이거나 주문이 진행 중일 때는 쓸어 넘기기가 언어 바꾸기가 아니라 비상 정지다
-  const canStop = Boolean(going || s.order) && !s.halted;
+  // 손짓이 하는 일: 불이 나서 출동 승인을 기다리면 누르기와 쓸기가 모두 출동('send')이다. 로봇이 가는 중이거나
+  // 주문 중이면 쓸기가 비상 정지('stop'), 그 밖에는 쓸기가 언어 바꾸기('')다
+  const swipe = s.fire && s.fire.phase === 'waiting' ? 'send' : Boolean(going || s.order) && !s.halted ? 'stop' : '';
   return {
-    canStop,
-    swipeCls: canStop ? 'stop' : '',
+    swipe,
+    swipeCls: swipe ? 'stop' : '',
+    swipeLabel: swipe ? T.label[swipe] : '',
+    swipeHint: swipe ? T.label[`${swipe}Hint`] : '',
     conn: 'ok',
     connLabel: T.conn.ok,
     where: going
@@ -207,9 +213,10 @@ async function helper(path, body) {
   return res.json();
 }
 
-// 비상 정지: 음성과 에이전트를 거치지 않고 MCP 서버의 stop_all 을 바로 부른다(도구 이름과 인자는 고정 규격 그대로).
-// 서버가 준비 절차 없이 한 번의 요청을 받는 것을 2026-12-06에 확인했다. 멈췄는지는 /status 의 halted 로 화면에 나타난다.
-async function stopAll() {
+// 쓸어서 하는 일(비상 정지 stop_all, 소방 로봇 출동 dispatch_fire_robot): 음성과 에이전트를 거치지 않고 MCP 서버의
+// 도구를 바로 부른다. 서버가 준비 절차 없이 한 번의 요청을 받는 것을 2026-12-06에 확인했다.
+// 됐는지는 /status(halted, fire.phase)로 화면에 나타난다.
+async function callTool(name) {
   const res = await fetch(`${config.helperURL}/mcp`, {
     method: 'POST',
     timeout: 8000,
@@ -219,9 +226,12 @@ async function stopAll() {
       Authorization: `Bearer ${config.helperToken}`,
       'ngrok-skip-browser-warning': '1',
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stop_all', arguments: {} } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
   });
-  if (!res.ok) throw new Error(`stop_all ${res.status}`);
+  if (!res.ok) throw new Error(`${name} ${res.status}`);
+  // 없는 도구이거나 도구가 실패하면 HTTP 는 200 이고 답 안에 표시가 온다
+  const answer = await res.json();
+  if (answer.error || (answer.result && answer.result.isError)) throw new Error(`${name} refused`);
 }
 
 export default {
@@ -250,9 +260,11 @@ export default {
     talkUser: '',
     talkAgent: '',
     hint: T.hint.off,
-    canStop: false,
+    swipe: '',
     swipeCls: '',
-    stopNote: '',
+    swipeLabel: '',
+    swipeHint: '',
+    swipeNote: '',
     talk: 'off',
     talkLabel: T.talk.off,
   },
@@ -282,7 +294,7 @@ export default {
     if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
       event.preventDefault(); // 기본 동작(화면 넘기기) 대신 정지하거나 언어를 바꾼다
       if (Date.now() < swipeQuietUntil) return;
-      if (this.data.canStop) this.emergencyStop();
+      if (this.data.swipe) this.swipeAction(this.data.swipe);
       else this.nextLanguage(event.code === 'ArrowUp' ? -1 : 1);
       return;
     }
@@ -296,18 +308,19 @@ export default {
     if (next !== '_blank') this.stopTalk();
     else if (this.data.talk === 'card') this.showTalk('off');
   },
-  async emergencyStop() {
+  // kind: 'stop'(비상 정지) 또는 'send'(소방 로봇 출동)
+  async swipeAction(kind) {
     swipeQuietUntil = Date.now() + 2000;
-    this.setData({ stopNote: T.label.stopSent });
+    this.setData({ swipeNote: T.label[`${kind}Sent`] });
     try {
-      await stopAll();
+      await callTool(kind === 'send' ? 'dispatch_fire_robot' : 'stop_all');
     } catch (e) {
-      console.error('stop', e);
+      console.error('swipe', kind, e);
       swipeQuietUntil = 0; // 실패하면 곧바로 다시 쓸 수 있어야 한다
-      this.setData({ stopNote: T.label.stopFailed });
+      this.setData({ swipeNote: T.label[`${kind}Failed`] });
     }
     await sleep(2000);
-    this.setData({ stopNote: '' });
+    this.setData({ swipeNote: '' });
   },
   // 화면 글자를 다음 언어로 바꾼다. 대화 중이었으면 새 언어로 다시 시작한다(에이전트의 듣는 언어는 켤 때 정해진다).
   async nextLanguage(step) {
@@ -332,6 +345,8 @@ export default {
     // 키 신호로 오든 버튼 tap 으로 오든 여기서 한 번만 받는다. 따로 막으면 한 번 누른 것이 켜기와 끄기로 두 번 처리된다
     if (Date.now() < quietUntil) return;
     quietUntil = Date.now() + 1000;
+    // 출동 승인을 기다리는 동안에는 누르기가 말하기 켜고 끄기가 아니라 승인이다. 말로 승인이 안 될 때를 위한 길이다
+    if (this.data.swipe === 'send') return this.swipeAction('send');
     if (target === '_current') return this.showTalk('card');
     if (['off', 'error', 'card'].includes(this.data.talk)) this.startTalk();
     else this.stopTalk();
@@ -430,7 +445,7 @@ export default {
       <view class="conn">
         <view class="dot {{ conn }}"></view>
         <text class="conn-label">{{ connLabel }}</text>
-        <view class="lang {{ swipeCls }}"><text class="lang-text {{ swipeCls }}">{{ stopNote ? stopNote : canStop ? L.stop : langLabel }}</text></view>
+        <view class="lang {{ swipeCls }}"><text class="lang-text {{ swipeCls }}">{{ swipeNote ? swipeNote : swipeLabel ? swipeLabel : langLabel }}</text></view>
       </view>
       <view class="top-right">
         <view ink:if="{{ alert }}" class="alert">
@@ -507,7 +522,7 @@ export default {
         <text class="who">{{ L.ai }}</text>
         <text class="said agent">{{ talkAgent }}</text>
       </view>
-      <text ink:if="{{ noTalk }}" class="hint">{{ canStop ? L.stopHint : hint }}</text>
+      <text ink:if="{{ noTalk }}" class="hint">{{ swipeHint ? swipeHint : hint }}</text>
     </view>
   </view>
 </page>
