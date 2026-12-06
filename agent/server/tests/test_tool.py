@@ -35,3 +35,12 @@ def test_move_stop_and_incident(monkeypatch):
     assert (order["order"], order["cargo"]) == ("deliver", "loaded")
     assert order["version"] != arrived["version"]  # the HUD long-polls on this
     assert srv.stop_all()["cargo"] == "empty"
+
+
+def test_dispatch_fire_robot_only_sends_a_waiting_fire():
+    srv.set_fire(None)
+    assert srv.dispatch_fire_robot()["summary"] == "지금은 화재가 없습니다."
+    assert srv.set_fire("load_arm")["fire"]["phase"] == "waiting"
+    assert srv.dispatch_fire_robot()["fire"]["phase"] == "dispatched"
+    assert srv.dispatch_fire_robot()["summary"] == "소방 로봇은 이미 출동했습니다."
+    srv.set_fire(None)

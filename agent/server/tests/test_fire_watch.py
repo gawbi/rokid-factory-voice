@@ -34,4 +34,7 @@ def test_announcements_cover_every_conversation_language():
     assert "B站机械臂" in texts["zh"]
     out = {"fire": dict(started["fire"], phase="returning"), "summary": ""}
     assert "is out" in announcements(started["fire"], out)["en"]
+    waiting = {"fire": dict(started["fire"], phase="waiting"), "summary": ""}
+    assert "Shall I send" in announcements(None, waiting)["en"]  # a new fire asks before the fire robot goes
+    assert announcements(waiting["fire"], started) is None  # the approval itself is answered by the tool, not announced
     assert announcements(None, {"fire": None}) is None

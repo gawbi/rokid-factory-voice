@@ -123,12 +123,12 @@ ngrok http 8000
 
 ### 고친 곳
 
-- `server/src/mcp_server.py` — 임시 공장 도구 5개(메모리 안 상태, 이동은 5초)
+- `server/src/mcp_server.py` — 임시 공장 도구 6개(메모리 안 상태, 이동은 5초)
 - `server/src/server.py` — 안경 HUD용 `GET /status`, 직접 음성용 `/talk`·`/voice`, 임시 화재용 `/mock/fire`
 - `server/src/voice.py`, `server/src/talk.html` — Agora 없이 말하기
 - `server/src/fire_watch.py` — 화재를 에이전트가 먼저 말하게 하기
 - `server/src/whip.py`, `server/src/whip.html` — 안경 방식(WHIP) 연결과 그 시험 페이지, 안경 앱용 `/whip_credentials`
-- `server/src/mcp_config.py` — 서버 이름 `factory`, 허용 도구 5개, `MCP_TOKEN`이 있으면 `Authorization: Bearer` 헤더
+- `server/src/mcp_config.py` — 서버 이름 `factory`, 허용 도구 6개, `MCP_TOKEN`이 있으면 `Authorization: Bearer` 헤더
 - `server/src/agent.py` — 지침, 인사말, 음성인식 언어를 `ko`, `en`, `zh` 중에서 고른다(`/startAgent`의 `language`, 없으면 `AGENT_LANGUAGE`, 기본 `en`).
   음성인식 ARES, 음성합성 OpenAI `tts-1`(alloy), 아시아 지역. 로봇 서버의 응답은 언제나 한국어라서 영어와 중국어 지침은 뜻을 옮겨 말하게 한다
 - `web/src/components/` — 화면 위쪽에 "말끝→응답" 시간 표시
@@ -162,9 +162,16 @@ Agora가 대화 종료 후 돌려주는 턴 기록 기준이다. 브라우저↔
 
 우분투 쪽 Isaac Sim에서 버튼을 누르면 로봇(운반 로봇, B·C 스테이션 로봇 팔)에 불이 나고 로봇개가 끈다.
 그 상태는 `/status`의 `fire` 필드로 온다(`{"robot": "amr", "name": "운반 로봇", "phase": "dispatched"}`,
-단계는 `dispatched` → `spraying` → `returning` → `null`). 맥북은 두 군데서 받는다.
+단계는 `waiting` → `dispatched` → `spraying` → `returning` → `null`). 맥북은 두 군데서 받는다.
 
-- 안경 HUD: 화면 맨 위에 `화재` 상자와 `운반 로봇 · 출동/진화 중/진화 완료`를 띄운다.
+2026-12-06부터 소방 로봇은 저절로 나가지 않는다. 불이 나면 `waiting`(출동 승인 대기)에서 멈추고,
+안경을 쓴 사람이 승인해야 나간다. 승인은 말로 하거나("Yes, send it", "출동시켜") 안경 다리를 누르면 되고,
+둘 다 MCP 도구 `dispatch_fire_robot()`(인자 없음)을 부른다. 14:25에 실제 안경에서 음성 승인으로 소방 로봇이 나가
+불을 끄는 것을 우분투 쪽이 확인했다. 안경 다리로 하는 승인은 실제 안경에서 아직 확인하지 못했다.
+
+
+- 안경 HUD: 화면 맨 위에 `화재` 상자와 `운반 로봇 · 출동 승인 대기/출동/진화 중/진화 완료`를 띄운다.
+  승인 대기 중에는 왼쪽 위 칸이 `PRESS = DISPATCH`가 되고, 안경 다리를 누르거나 쓸면 출동한다.
 - 음성: 대화가 켜져 있는 동안 백엔드(`server/src/fire_watch.py`)가 `/status`를 지켜보다가, 불이 난 순간과
   꺼진 순간에 서버가 준 문장을 Agora 에이전트가 먼저 말하게 한다(Agora의 speak API, 끼어들기 불가로 보냄).
   대화가 없을 때는 주소를 읽지 않는다.
@@ -173,7 +180,7 @@ Agora가 대화 종료 후 돌려주는 턴 기록 기준이다. 브라우저↔
 `FACTORY_STATUS_URL=http://localhost:8000/status`로 띄운다(평소에는 우분투 주소를 본다).
 
 ```bash
-curl -X POST localhost:8000/mock/fire -H 'Content-Type: application/json' -d '{"robot":"amr","phase":"dispatched"}'
+curl -X POST localhost:8000/mock/fire -H 'Content-Type: application/json' -d '{"robot":"amr","phase":"waiting"}'
 curl -X POST localhost:8000/mock/fire -H 'Content-Type: application/json' -d '{"robot":null}'   # 끄기
 ```
 

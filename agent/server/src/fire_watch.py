@@ -42,6 +42,11 @@ STARTED = {
     "en": "Fire alert. The {robot} is on fire. The fire robot is on its way.",
     "zh": "火警。{robot}起火，消防机器人已出动。",
 }
+# A new fire first waits for the wearer to approve the dispatch (phase "waiting"), so the alarm asks.
+WAITING = {
+    "en": "Fire alert. The {robot} is on fire. Shall I send the fire robot?",
+    "zh": "火警。{robot}起火了。要派出消防机器人吗？",
+}
 PUT_OUT = {
     "en": "The fire on the {robot} is out. The fire robot is returning.",
     "zh": "{robot}的火已扑灭，消防机器人正在返回。",
@@ -55,7 +60,7 @@ def announcements(before: Optional[dict], status: dict) -> Optional[dict]:
     if not korean:
         return None
     fire = status["fire"]
-    wording = PUT_OUT if fire.get("phase") == "returning" else STARTED
+    wording = {"returning": PUT_OUT, "waiting": WAITING}.get(fire.get("phase"), STARTED)
     texts = {"ko": korean}
     for code, sentence in wording.items():
         texts[code] = sentence.format(robot=ROBOTS[code].get(fire.get("robot"), UNKNOWN_ROBOT[code]))

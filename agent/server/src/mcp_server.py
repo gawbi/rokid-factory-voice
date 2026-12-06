@@ -45,13 +45,14 @@ _state = {"at": "A", "target": None, "arrive_at": 0.0, "order": False, "halted":
 
 FIRE_ROBOTS = {"amr": "운반 로봇", "load_arm": "B 스테이션 로봇 팔", "unload_arm": "C 스테이션 로봇 팔"}
 FIRE_PHASES = {
+    "waiting": "{name}에 화재가 발생해 소방 로봇이 출동 승인을 기다리고 있습니다.",
     "dispatched": "{name}에 화재가 발생해 소방 로봇이 출동했습니다.",
     "spraying": "소방 로봇이 {name}의 불을 끄고 있습니다.",
     "returning": "소방 로봇이 {name}의 불을 끄고 복귀하고 있습니다.",
 }
 
 
-def set_fire(robot: Optional[str], phase: str = "dispatched") -> dict:
+def set_fire(robot: Optional[str], phase: str = "waiting") -> dict:
     """Mock only: the real fire starts from a button in Isaac Sim, so this is not an MCP tool."""
     _state["fire"] = {"robot": robot, "name": FIRE_ROBOTS[robot], "phase": phase} if robot else None
     return _status()
@@ -119,6 +120,21 @@ def stop_all() -> dict:
     _state["target"], _state["order"], _state["halted"] = None, False, True
     print("[MCP TOOL CALLED] stop_all", flush=True)
     return _status()
+
+
+@mcp.tool()
+def dispatch_fire_robot() -> dict:
+    """Send the fire robot to a fire that is waiting for approval. Same answers as the Ubuntu server."""
+    fire = _state["fire"]
+    if not fire:
+        answer = "지금은 화재가 없습니다."
+    elif fire["phase"] != "waiting":
+        answer = "소방 로봇은 이미 출동했습니다."
+    else:
+        fire["phase"] = "dispatched"
+        answer = "소방 로봇을 출동시켰습니다."
+    print(f"[MCP TOOL CALLED] dispatch_fire_robot -> {answer}", flush=True)
+    return dict(_status(), summary=answer)
 
 
 @mcp.tool()

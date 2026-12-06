@@ -137,7 +137,7 @@ class WhipClose(BaseModel):
 class MockFireRequest(BaseModel):
     """Request body for POST /mock/fire"""
     robot: Optional[Literal["amr", "load_arm", "unload_arm"]] = None  # None puts the fire out
-    phase: Literal["dispatched", "spraying", "returning"] = "dispatched"
+    phase: Literal["waiting", "dispatched", "spraying", "returning"] = "waiting"  # a new fire waits for approval
 
 
 class StopAgentRequest(BaseModel):
