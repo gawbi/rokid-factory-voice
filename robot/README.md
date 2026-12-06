@@ -82,7 +82,7 @@ MCP 도구와 같은 주소와 토큰을 쓰는 읽기 전용 JSON이다. 브라
 | 경로 | 하는 일 |
 |---|---|
 | `POST /whip_credentials` | 새 채널 이름, 사용자 계정(문자열), 에이전트 계정, 10분짜리 WHIP 토큰 |
-| `POST /startAgent` | `{"channelName", "rtcUid", "userUid", "stringUid": true}`로 그 채널에 에이전트를 켠다 |
+| `POST /startAgent` | `{"channelName", "rtcUid", "userUid", "stringUid": true, "language"}`로 그 채널에 에이전트를 켠다. `language`는 `en`(기본), `zh`, `ko`이고 화재 알림도 그 언어로 말한다 |
 | `POST /stopAgent` | `{"agentId"}`로 끈다 |
 
 - `.env`에 `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`가 있어야 한다. 없어도 로봇 도구는 그대로 돈다.

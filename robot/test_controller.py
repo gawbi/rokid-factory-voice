@@ -18,6 +18,7 @@ from server import (
     drive_command,
     fire_announcement,
     fire_sentence,
+    fire_texts,
     last_lines,
     order_step,
     parse_fire,
@@ -124,5 +125,11 @@ assert last_lines(said) == {"user": "주문 시작해", "agent": "주문을 접�
 assert last_lines(said[:1]) == {"user": "", "agent": "공장 관제 보조입니다."} and last_lines(None) == {"user": "", "agent": ""}
 assert loading["talk"] is None
 assert status_fields(True, PICKUP, None, {}, "loading", "pickup", False, None, last_lines(said))["version"] != loading["version"]
+
+# 화재 알림은 대화 언어마다 한 문장씩: 불난 순간은 출동, 꺼진 순간은 복귀
+started, put_out = fire_texts(("amr", "dispatched")), fire_texts(("unload_arm", "returning"))
+assert set(started) == {"ko", "en", "zh"} and started["ko"] == fire_sentence(("amr", "dispatched"))
+assert started["en"] == "Fire alert. The transport robot is on fire. The fire robot is on its way.", started["en"]
+assert put_out["en"] == f"The fire on the robot arm at station {DROPOFF} is out. The fire robot is returning." and DROPOFF in put_out["zh"]
 
 print(f"OK (가장 긴 이동 {slowest:.1f}초)")
