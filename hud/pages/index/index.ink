@@ -179,7 +179,8 @@ let agentId = null;
 let talkRun = 0;
 // 안경은 카드(_current)에서는 소리를 내지 못한다. 카드를 두 번 눌러 전체 화면(_blank)이 되어야 말할 수 있다.
 let target = '';
-// 안경 다리를 한 번 눌러도 신호가 둘(GlobalHook, Enter) 올 수 있다. 하나를 처리한 뒤 1초 동안은 다음 신호를 버린다.
+// 안경 다리를 한 번 눌러도 신호가 여럿 온다: 키 신호(GlobalHook, Enter)에 더해 버튼 tap 도 함께 온다
+// (실제 안경에서 2026-12-06 확인, 주최 측 예제도 같은 이유로 막는다). 하나를 처리한 뒤 1초 동안은 다음 신호를 버린다.
 let quietUntil = 0;
 
 async function helper(path, body) {
@@ -257,8 +258,6 @@ export default {
     // 누르기는 기기에 따라 Enter 로도 GlobalHook 으로도 온다. GlobalHook 은 다른 손짓에도 오므로 켤 때만 받는다.
     if (event.code !== 'Enter' && !(event.code === 'GlobalHook' && idle)) return;
     if (event.code === 'Enter') event.preventDefault(); // 기본 동작(탐색 모드 진입)을 막는다
-    if (Date.now() < quietUntil) return;
-    quietUntil = Date.now() + 1000;
     this.toggleTalk();
   },
   onTargetChanged(next) {
@@ -286,6 +285,9 @@ export default {
     }
   },
   toggleTalk() {
+    // 키 신호로 오든 버튼 tap 으로 오든 여기서 한 번만 받는다. 따로 막으면 한 번 누른 것이 켜기와 끄기로 두 번 처리된다
+    if (Date.now() < quietUntil) return;
+    quietUntil = Date.now() + 1000;
     if (target === '_current') return this.showTalk('card');
     if (['off', 'error', 'card'].includes(this.data.talk)) this.startTalk();
     else this.stopTalk();

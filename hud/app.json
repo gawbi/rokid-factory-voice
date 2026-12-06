@@ -3,7 +3,7 @@
     "pages/index/index"
   ],
   "window": {
-    "navigationBarTitleText": "공장"
+    "navigationBarTitleText": "Voice Factory"
   },
   "permissions": [
     "INTERNET",
