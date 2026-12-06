@@ -36,10 +36,63 @@ AGENT_INSTRUCTIONS = """너는 공장 관제 보조다. 사용자는 스마트 �
 - 목적지는 A, B, C뿐이다. "에이"는 A, "비"는 B, "씨"는 C로 듣는다. 그 밖의 목적지이거나 불분명하면 도구를 호출하지 말고 어느 스테이션인지 되묻는다.
 - "주문 시작해", "주문 넣어", "상자 날라"처럼 주문이라는 말이 들어간 명령은 start_order 하나만 호출한다. move_robot을 B, C 순서로 부르는 것으로 대신하지 않는다.
 - "멈춰", "정지", "스톱", "서", "그만"처럼 멈추라는 말을 들으면 되묻거나 확인하지 말고 즉시 stop_all을 호출한 뒤 "정지했습니다"라고 답한다. 멈춘 뒤에도 이동이나 주문 명령을 받으면 그대로 실행한다.
+- "다시 가", "계속해", "이어서 해"는 멈추기 전에 하던 일을 이어 가라는 말이다. 되묻지 않는다. 주문이었으면 start_order를 다시 호출하고, 이동이었으면 같은 스테이션으로 move_robot을 호출한다.
 - 이상 상황을 표시하거나 해제하라는 말을 들으면 set_incident를 호출한다. kind는 "정체", "고장", "정상" 중 하나이고 "정상"이 해제다.
 - 이동과 주문은 접수만 되고 뒤에서 진행된다. 끝났는지 물으면 get_factory_status로 확인한다.
 - 도구 호출이 실패하면 실패했다고 그대로 말한다.
 """
+# English and Chinese share one rule text written in English: the model follows it and answers in the language it names.
+# The factory server answers in Korean whatever the conversation language is, so the rules say to carry the meaning over.
+OTHER_INSTRUCTIONS = """You are the control assistant of a robot factory. The user is a floor supervisor wearing smart glasses.
+Always answer in {name}, in one or two short spoken sentences. No lists, no symbols.
+Tool results come back written in Korean. Say what they mean in {name}. Do not add or guess anything.
+
+- When asked about the factory or the robot, always call get_factory_status and answer only from its result.
+- When told to move the robot, repeat the station (for example {repeat}) and call move_robot.
+- The only destinations are stations A, B and C. If the destination is something else or unclear, call no tool and ask which station.
+- A command about an order ({order}) calls start_order once. Do not replace it with move_robot calls to B and C.
+- When you hear a stop word ({stop}), call stop_all at once without asking back, then say {stopped}. After a stop, carry out the next move or order command as usual.
+- {resume} mean: carry on with what was happening before the stop. Do not ask back. If it was an order, call start_order again. If it was a move, call move_robot with the same station.
+- To mark or clear an incident, call set_incident. Its kind must be one of these Korean words: "정체" (jam), "고장" (fault), "정상" (clear).
+- Moves and orders are only accepted and then continue in the background. If asked whether one finished, check with get_factory_status.
+- If a tool call fails, say that it failed.
+"""
+
+# What changes with the conversation language: speech recognition, greeting, recognition hints, rules.
+LANGUAGES = {
+    "ko": {
+        "asr": "ko-KR",
+        "greeting": AGENT_GREETING,
+        "keywords": ["스테이션", "로봇", "정지", "주문", "멈춰"],
+        "instructions": AGENT_INSTRUCTIONS,
+    },
+    "en": {
+        "asr": "en-US",
+        "greeting": "Factory control assistant. Go ahead.",
+        "keywords": ["station", "robot", "order", "stop"],
+        "instructions": OTHER_INSTRUCTIONS.format(
+            name="English",
+            repeat='"Sending the robot to station B"',
+            order='"start the order", "place an order", "carry a box"',
+            stop='"stop", "halt", "freeze", "hold it"',
+            stopped='"Stopped."',
+            resume='"Go again", "continue" and "resume"',
+        ),
+    },
+    "zh": {
+        "asr": "zh-CN",
+        "greeting": "工厂控制助手，请讲。",
+        "keywords": ["站", "机器人", "订单", "停止"],
+        "instructions": OTHER_INSTRUCTIONS.format(
+            name="Mandarin Chinese in simplified characters",
+            repeat='"正在把机器人送到B站"',
+            order='"开始订单", "下订单", "搬箱子"',
+            stop='"停", "停止", "停下", "别动"',
+            stopped='"已停止。"',
+            resume='"继续", "接着走" and "再走"',
+        ),
+    },
+}
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1/chat/completions"
 AgentMode = Literal["pipeline", "realtime"]
 
@@ -61,7 +114,8 @@ class Agent:
     def __init__(self):
         self.app_id = os.getenv("AGORA_APP_ID")
         self.app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
-        self.greeting = os.getenv("AGENT_GREETING", AGENT_GREETING)
+        self.greeting = os.getenv("AGENT_GREETING")  # optional: replaces the greeting of every language
+        self.default_language = os.getenv("AGENT_LANGUAGE", "en")
 
         # Pipeline is managed unless BYO credentials are supplied.
         self.openai_api_key = os.getenv("OPENAI_API_KEY")
@@ -88,8 +142,9 @@ class Agent:
             app_certificate=self.app_certificate,
         )
 
-        # Track active sessions by agent_id
+        # Track active sessions by agent_id, and the language each one speaks
         self._sessions: Dict[str, Any] = {}
+        self._languages: Dict[str, str] = {}
 
     async def start(
         self,
@@ -99,8 +154,14 @@ class Agent:
         output_audio_codec: Optional[str] = None,
         agent_mode: AgentMode = "pipeline",
         string_uid: bool = False,
+        language: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Start a Pipeline or Realtime agent with MCP tool calling."""
+        language = language or self.default_language
+        if language not in LANGUAGES:
+            raise ValueError(f"language must be one of {', '.join(LANGUAGES)}")
+        speech = LANGUAGES[language]
+        greeting = self.greeting or speech["greeting"]
         if not channel_name or not str(channel_name).strip():
             raise ValueError("channel_name is required and cannot be empty")
         if agent_uid <= 0:
@@ -125,7 +186,7 @@ class Agent:
 
         agent_options = {
             "client": self.client,
-            "greeting": self.greeting,
+            "greeting": greeting,
             "failure_message": "Please wait a moment.",
             "max_history": 50,
             "advanced_features": {"enable_rtm": True},
@@ -134,8 +195,8 @@ class Agent:
         if agent_mode == "pipeline":
             agent_options["turn_detection"] = {
                 # Also sets the ASR language. Korean has no semantic end-of-speech,
-                # so end_of_speech below must stay "vad".
-                "language": "ko-KR",
+                # so end_of_speech below stays "vad" for every language.
+                "language": speech["asr"],
                 "config": {
                     "speech_threshold": 0.5,
                     "start_of_speech": {
@@ -158,9 +219,9 @@ class Agent:
         if agent_mode == "pipeline":
             llm_options = {
                 "model": self.openai_model,
-                "system_messages": [{"role": "system", "content": AGENT_INSTRUCTIONS}],
+                "system_messages": [{"role": "system", "content": speech["instructions"]}],
                 "mcp_servers": mcp_servers,
-                "greeting_message": self.greeting,
+                "greeting_message": greeting,
             }
             if self.openai_api_key:
                 llm_options["api_key"] = self.openai_api_key
@@ -168,7 +229,7 @@ class Agent:
                     self.openai_base_url or DEFAULT_OPENAI_BASE_URL
                 )
             llm = OpenAI(**llm_options)
-            stt = AresSTT(keywords=["스테이션", "로봇", "정지", "주문", "멈춰"])
+            stt = AresSTT(keywords=speech["keywords"])
             # Agora docs name no Korean voice; managed tts-1 is multilingual.
             tts = OpenAITTS(voice="alloy")
             agora_agent = (
@@ -178,8 +239,8 @@ class Agent:
             mllm = OpenAIRealtime(
                 api_key=self.openai_realtime_api_key,
                 model=self.openai_realtime_model,
-                instructions=AGENT_INSTRUCTIONS,
-                greeting_message=self.greeting,
+                instructions=speech["instructions"],
+                greeting_message=greeting,
                 failure_message="Please wait a moment.",
                 turn_detection={"mode": "server_vad"},
                 mcp_servers=mcp_servers,
@@ -218,11 +279,13 @@ class Agent:
 
         # Save session for later stop
         self._sessions[agent_id] = session
+        self._languages[agent_id] = language
 
         logger.info(
-            "Started MCP agent agent_id=%s channel=%s",
+            "Started MCP agent agent_id=%s channel=%s language=%s",
             agent_id,
             channel_name,
+            language,
         )
 
         return {
@@ -230,14 +293,19 @@ class Agent:
             "channel_name": channel_name,
             "status": "started",
             "agent_mode": agent_mode,
+            "language": language,
         }
 
     def has_sessions(self) -> bool:
         return bool(self._sessions)
 
-    async def say(self, text: str) -> None:
-        """Make every running agent speak a sentence now, cutting into whatever it was saying."""
+    async def say(self, texts: Dict[str, str]) -> None:
+        """Make every running agent speak now, in its own language, cutting into whatever it was saying.
+
+        texts maps a language code to the sentence; Korean is the fallback.
+        """
         for agent_id, session in list(self._sessions.items()):
+            text = texts.get(self._languages.get(agent_id, "ko")) or texts["ko"]
             try:
                 # Not interruptable: an alarm must not be cut off by background noise.
                 await session.say(text, priority="INTERRUPT", interruptable=False)
@@ -251,6 +319,7 @@ class Agent:
             raise ValueError("agent_id is required and cannot be empty")
 
         session = self._sessions.pop(agent_id, None)
+        self._languages.pop(agent_id, None)
         if session:
             try:
                 await session.stop()

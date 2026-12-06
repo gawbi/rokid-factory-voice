@@ -127,7 +127,8 @@ ngrok http 8000
 - `server/src/fire_watch.py` — 화재를 에이전트가 먼저 말하게 하기
 - `server/src/whip.py`, `server/src/whip.html` — 안경 방식(WHIP) 연결과 그 시험 페이지, 안경 앱용 `/whip_credentials`
 - `server/src/mcp_config.py` — 서버 이름 `factory`, 허용 도구 5개, `MCP_TOKEN`이 있으면 `Authorization: Bearer` 헤더
-- `server/src/agent.py` — 한국어 지침·인사말, 음성인식 ARES `ko-KR`, 음성합성 OpenAI `tts-1`(alloy), 아시아 지역
+- `server/src/agent.py` — 지침, 인사말, 음성인식 언어를 `ko`, `en`, `zh` 중에서 고른다(`/startAgent`의 `language`, 없으면 `AGENT_LANGUAGE`, 기본 `en`).
+  음성인식 ARES, 음성합성 OpenAI `tts-1`(alloy), 아시아 지역. 로봇 서버의 응답은 언제나 한국어라서 영어와 중국어 지침은 뜻을 옮겨 말하게 한다
 - `web/src/components/` — 화면 위쪽에 "말끝→응답" 시간 표시
 
 테스트: `cd agent/server && venv/bin/python -m pytest tests -q`
@@ -199,13 +200,24 @@ Agora는 에이전트가 켜져 있는 동안 분당 0.10달러(처음 300분 �
 ## 2단계 — Rokid AIUI HUD (시뮬레이터)
 
 `hud/`는 Rokid 공식 생성기(`npm create @yodaos-pkg/aiui-agent@latest hud`)로 만든 안경 앱이다.
-화면은 `hud/pages/index/index.ink` 한 장이고, 공장 상태가 바뀔 때마다 받아서 아래 세 가지를 보여 준다.
+화면은 `hud/pages/index/index.ink` 한 장이고, 공장 상태가 바뀔 때마다 받아서 그린다.
+2026-12-06에 Rokid의 초록 단색 화면 디자인 규칙(`yodaos-project/AIUI`의 `skills/aiui-dev/references/design/monochrome-green.md`)에
+맞춰 다시 그렸다. 그 전 화면은 `hud-v1` 태그에 있고, 그때의 시뮬레이터 화면은 `hud-simulator.png`다.
 
-- 스테이션 A·B·C 줄: 로봇이 있는 곳은 굵은 테두리, 목적지는 중간 밝기 테두리, 이상 상황이 있는 곳은 `!`
-- 큰 글자: 로봇 위치(`A`) 또는 이동 구간(`A → C`), 그 아래 `이동 중`·`대기`·`정지`와 `싣는 중`·`상자 실음`·`내리는 중`
-- 이상 상황 한 줄(`! B 정체`), 서버를 못 읽으면 `연결 끊김`, 서버가 로봇과 끊겼으면 `로봇 연결 끊김`
+- 맨 윗줄: 서버 연결 상태, 지금 언어, 이상 상황(`! B JAM`), 말하기 단추
+- 가운데: 로봇 위치(`A`) 또는 이동 구간(`B → C`), 오른쪽에 상태(`IDLE`, `MOVING`, `STOPPED`)와 상자 상태
+- 선로: A, B, C를 잇는 선 위에서 로봇 표시가 움직이고, 가는 구간은 밝아진다. 표시의 속도는 구간마다 정해 둔 값이다.
+  실제 위치를 받아 그리는 것이 아니며, 도착 소식이 오면 스테이션에 맞춘다
+- 주문 줄: `LOAD AT B`, `UNLOAD AT C` 두 단계 중 지금 단계와 결과(`DONE`, `STOPPED`, `CANCELLED`)
+- 화재 칸: 불이 나면 점선 테두리 칸이 깜박인다
+- 맨 아랫줄: 자막. 서버가 `/status`의 `talk`(`{"user": …, "agent": …}`)으로 주는 마지막 말 두 줄이다. 없으면 안내 문구를 띄운다
 
-![시뮬레이터 화면](hud-simulator.png)
+글자는 영어(기본), 중국어, 한국어 세 가지다. 처음 언어는 `hud/config.js`의 `language`이고, 안경 다리를 쓸어 넘기면
+(`ArrowUp`, `ArrowDown`) 다음 언어로 바뀐다. 말하기도 그 언어로 시작하고(`/startAgent`의 `language`), 대화 중에 바꾸면 새 언어로 다시 시작한다.
+
+![안경 화면, 영어](docs/hud-en.png)
+
+중국어 화면은 [docs/hud-zh.png](docs/hud-zh.png), 화재 화면은 [docs/hud-fire.png](docs/hud-fire.png)에 있다. 셋 다 가짜 상태 서버에 붙여 찍은 것이다.
 
 ### 실행
 
@@ -281,15 +293,18 @@ Rokid가 낸 `yodaos-project/agora-aiui-sdk`(이 폴더의 `agora-aiui-sdk/`에 
 #### 안경 앱의 말하기 (2026-11-29 추가)
 
 `hud/`에 SDK를 넣었다(`hud/node_modules/@yodaos-pkg/agora-aiui-sdk`, 이 폴더의 `agora-aiui-sdk/`에서 설치).
-화면 오른쪽 아래의 `○ 말하기`가 그 표시다. 안경 다리를 한 번 누르면(Enter) 켜지고, 다시 누르면 꺼진다.
+화면 오른쪽 위의 `TALK` 단추가 그 표시다. 안경 다리를 한 번 누르면 켜지고, 다시 누르면 꺼진다.
+누르기는 기기에 따라 `Enter`로도 `GlobalHook`으로도 오고 한 번에 둘 다 올 수도 있어서, 주최 측 공식 예제처럼 처리했다.
+켤 때는 둘 다 받고 끌 때는 `Enter`만 받으며, 하나를 처리한 뒤 1초 동안은 다음 신호를 버린다. 대화 중에 뒤로 가면(`Backspace`) 에이전트를 먼저 끄고 화면을 닫는다.
 
 1. 앱이 시작 도우미의 `POST /whip_credentials`로 연결 정보(채널, 계정, 10분짜리 토큰)를 받는다.
 2. SDK의 직접 연결 모드(`createAgoraVoiceSession({ connection })`)로 안경의 마이크·스피커를 Agora에 잇는다.
 3. 앱이 `POST /startAgent`(`stringUid: true`)로 에이전트를 켠다. 끌 때는 `POST /stopAgent`.
 
 접속할 곳과 마이크 방식은 `hud/config.js`에 모았다(로봇 상태 주소, 시작 도우미 주소, 토큰, `microphoneMode`).
-기본은 `half-duplex`다. 안경은 스피커와 마이크가 가까워서 에이전트가 말하는 동안 마이크를 쉬게 한다.
-그래서 에이전트가 말하는 도중에는 "멈춰"가 들리지 않는다. 이어폰을 쓰면 `full-duplex`로 바꿀 수 있다.
+저장소의 기본은 `half-duplex`다. 에이전트가 말하는 동안 마이크를 쉬게 해서, 그동안에는 "멈춰"가 들리지 않는다.
+안경용 묶음(`tools/pack_glasses.py`)은 `full-duplex`로 만든다. 주최 측 공식 예제가 안경에서 쓰는 값이고, 말하는 도중에도 "Stop"이 들어간다
+(2026-12-06 맥북 브라우저에서 확인). 안경에서 에이전트가 제 목소리를 듣고 끊기면 `half-duplex`로 다시 묶는다.
 
 **말하기는 전체 화면(`_blank`)에서만 된다.** 안경의 런타임은 카드(`_current`)에서 소리 재생을 막는다
 ("AudioContext.resume is unavailable while InkView target is _current"). 그래서 페이지에 `"target": "_blank"`를

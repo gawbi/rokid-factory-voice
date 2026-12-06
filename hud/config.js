@@ -1,6 +1,9 @@
 // 안경 앱이 접속하는 곳. 아래는 맥북의 시뮬레이터에서 쓰는 값이다.
 // 실제 안경에 넣을 때는 안경이 닿는 공개 HTTPS 주소와 토큰으로 바꾼다(안경은 localhost에 닿지 못한다).
 export default {
+  // 처음 언어: 'en', 'zh', 'ko'. 안경에서는 다리를 쓸어 넘겨 바꾼다. 말하기도 이 언어로 시작한다.
+  language: 'en',
+
   // 로봇 상태: GET <statusURL>?since=<version>
   statusURL: 'http://localhost:8000/status',
   statusToken: '',

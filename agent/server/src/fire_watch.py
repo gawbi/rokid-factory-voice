@@ -33,6 +33,35 @@ def announcement(before: Optional[dict], status: dict) -> Optional[str]:
     return f"{first}." if first else f"{fire.get('name', '로봇')}에 화재가 발생했습니다."
 
 
+# The server words its fire sentence in Korean only. English and Chinese are built here from the fire fields.
+ROBOTS = {
+    "en": {"amr": "transport robot", "load_arm": "robot arm at station B", "unload_arm": "robot arm at station C"},
+    "zh": {"amr": "运输机器人", "load_arm": "B站机械臂", "unload_arm": "C站机械臂"},
+}
+STARTED = {
+    "en": "Fire alert. The {robot} is on fire. The fire robot is on its way.",
+    "zh": "火警。{robot}起火，消防机器人已出动。",
+}
+PUT_OUT = {
+    "en": "The fire on the {robot} is out. The fire robot is returning.",
+    "zh": "{robot}的火已扑灭，消防机器人正在返回。",
+}
+UNKNOWN_ROBOT = {"en": "robot", "zh": "机器人"}
+
+
+def announcements(before: Optional[dict], status: dict) -> Optional[dict]:
+    """The fire sentence for each conversation language, keyed by language code, or None when nothing is to be said."""
+    korean = announcement(before, status)
+    if not korean:
+        return None
+    fire = status["fire"]
+    wording = PUT_OUT if fire.get("phase") == "returning" else STARTED
+    texts = {"ko": korean}
+    for code, sentence in wording.items():
+        texts[code] = sentence.format(robot=ROBOTS[code].get(fire.get("robot"), UNKNOWN_ROBOT[code]))
+    return texts
+
+
 async def watch(agent) -> None:
     token = os.getenv("MCP_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -52,9 +81,9 @@ async def watch(agent) -> None:
                 logger.warning("fire watch: cannot read %s (%s)", status_url(), type(e).__name__)
                 await asyncio.sleep(5)
                 continue
-            text = announcement(fire, status)
+            texts = announcements(fire, status)
             version, fire = status.get("version", ""), status.get("fire")
-            if text:
-                await agent.say(text)
+            if texts:
+                await agent.say(texts)
             if not version:
                 await asyncio.sleep(5)  # a server without versions would answer at once, forever

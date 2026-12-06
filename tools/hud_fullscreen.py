@@ -38,9 +38,11 @@ PAGE = """<!doctype html>
 </style>
 <canvas id="screen" tabindex="0" aria-label="안경 화면"></canvas>
 <button id="enter" type="button">안경 다리 누르기 (Enter)</button>
+<button id="next" type="button">쓸어 넘기기: 다음 언어 (↓)</button>
+<button id="prev" type="button">이전 언어 (↑)</button>
 <button id="back" type="button">뒤로 (Backspace)</button>
 <p id="status">불러오는 중</p>
-<p>전체 화면(_blank) 모드로 연 안경 앱입니다. 버튼이나 키보드의 Enter 로 말하기를 켜고 끕니다. 마이크 허용을 물으면 허용하세요.</p>
+<p>전체 화면(_blank) 모드로 연 안경 앱입니다. 버튼이나 키보드의 Enter 로 말하기를 켜고 끄고, 화살표 위아래 키로 언어를 바꿉니다. 마이크 허용을 물으면 허용하세요. 주소 끝에 ?scale=2 를 붙이면 두 배로 크게 보입니다.</p>
 <script type="importmap">{"imports":{"@yodaos-pkg/ink":"/ink/index.js"}}</script>
 <script type="module">
   const status = document.getElementById('status');
@@ -48,8 +50,12 @@ PAGE = """<!doctype html>
   try {
     const { createInkView } = await import('@yodaos-pkg/ink');
     const files = Object.fromEntries((await (await fetch('/bundle')).json()).map((f) => [f.path, Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))]));
+    // ?scale=2 로 열면 화면을 두 배로 키운다(발표 때 옆 사람도 보이게). 앱이 그리는 크기는 480x352 그대로다.
+    const scale = Number(new URLSearchParams(location.search).get('scale')) || 1;
+    canvas.style.width = `${480 * scale}px`;
+    canvas.style.height = `${352 * scale}px`;
     const view = await createInkView({
-      canvas, width: 480, height: 352, layoutMode: 'bounded', scaleFactor: window.devicePixelRatio || 1, appFps: 30,
+      canvas, width: 480, height: 352, layoutMode: 'bounded', scaleFactor: (window.devicePixelRatio || 1) * scale, appFps: 30,
       permissionChecks: true, permissionRequests: true,
       hostCapabilities: { permissions: { request: ({ permissions }) => permissions.map((name) => ({ name, granted: true })) } },
     });
@@ -68,6 +74,8 @@ PAGE = """<!doctype html>
     };
     document.getElementById('enter').addEventListener('click', () => press('Enter', 13));
     document.getElementById('back').addEventListener('click', () => press('Backspace', 8));
+    document.getElementById('next').addEventListener('click', () => press('ArrowDown', 40));
+    document.getElementById('prev').addEventListener('click', () => press('ArrowUp', 38));
     status.textContent = `준비됨 · 파일 ${Object.keys(files).length}개`;
     window.inkReady = true;
   } catch (error) {

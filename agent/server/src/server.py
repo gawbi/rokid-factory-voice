@@ -113,6 +113,7 @@ class StartAgentRequest(BaseModel):
     parameters: Optional[Dict[str, Any]] = None
     agentMode: Literal["pipeline", "realtime"] = "pipeline"
     stringUid: bool = False  # true when the user joined over WHIP
+    language: Optional[Literal["ko", "en", "zh"]] = None  # conversation language; the backend default when absent
 
 
 class VoiceRequest(BaseModel):
@@ -216,6 +217,7 @@ async def start_agent(request: StartAgentRequest):
             output_audio_codec=output_audio_codec,
             agent_mode=request.agentMode,
             string_uid=request.stringUid,
+            language=request.language,
         )
         return {"code": 0, "msg": "success", "data": result}
     except Exception as e:
