@@ -11,7 +11,8 @@ Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → Isaac S
 
 ![포스터. 안경에 한 말은 Agora를 거쳐 GPU 노트북의 Isaac Sim 로봇을 움직이고, 로봇 상태는 Agora를 거치지 않고 안경 화면으로 돌아온다](docs/poster.png)
 
-- 쉬운 말로 쓴 사용 방법: [docs/usage.md](docs/usage.md)
+- 안경을 처음 쓰는 사람을 위한 그림 설명서(영어·한국어·중국어): [docs/Voice-Factory-Quick-Start.pdf](docs/Voice-Factory-Quick-Start.pdf)
+- 쉬운 말로 쓴 사용 방법(11월 29일 기준): [docs/usage.md](docs/usage.md)
 - 연결 구조 그림: [docs/connections.png](docs/connections.png)
 
 위 세 가지의 원본은 claude.ai의 비공개 문서다.
