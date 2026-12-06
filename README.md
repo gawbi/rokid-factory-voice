@@ -364,6 +364,11 @@ Device Debug 탭 아래쪽의 `Upload AIX package`로 올린다. 올리고 나�
 - 묶음에 `.d.ts`나 `node_modules`가 들어 있으면 Studio 검사에서 거절된다(`Invalid JS/TS: Expected from but found string`).
   그래서 SDK를 `hud/lib/agora-aiui/`의 `.js` 파일만으로 두었다.
 - `Repackage and Save`는 누르지 않았다. Studio에 남아 있는 11-29의 옛 소스로 다시 묶일 수 있다.
+- 다시 올릴 때는 파일 이름을 매번 새로 붙인다(예: `vf-1206-1332-<아무 글자>.aix`). 같은 이름으로 올리면 Rokid의 내려받기 주소가
+  예전 파일을 30일 동안 그대로 내준다(응답의 `x-swift-cachetime: 2592000`). 12-06에 고친 묶음을 같은 이름으로 올렸다가
+  Studio 정보 창에 예전 MD5가 보여서 알았다. 내려받기 주소는 로그인 없이 열리므로, 이름을 추측하기 어렵게 붙인다.
+- Studio의 앱 이름은 12-06에 `Voice Factory`로 바꿨다. 안경에서는 "Hi Rokid, open Voice Factory"로 연다.
+  Hi Rokid 앱의 개발자 화면에 앱 목록이 뜨는 것이 아니라, 받은 뒤 말로 부르는 방식이다.
 - 토큰은 우분투 서버의 `MCP_TOKEN`이다. 대회가 끝나면 새 값으로 바꾼다.
 
 Studio(웹)에서 묶어 저장한 뒤, Hi Rokid 앱의 설정 → 개발자 옵션 → AIUI → "안경 리소스 업데이트"로 받는다.
