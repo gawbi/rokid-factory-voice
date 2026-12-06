@@ -96,6 +96,27 @@ def fire_sentence(fire: tuple[str, str]) -> str:
     return FIRE_SENTENCES[fire[1]].format(FIRE_NAMES[fire[0]])
 
 
+# 안경 대화가 영어나 중국어일 때 말할 화재 문장. 맥북 fire_watch.py와 같은 표현이다
+FIRE_ROBOTS = {
+    "en": {"amr": "transport robot", "load_arm": f"robot arm at station {PICKUP}", "unload_arm": f"robot arm at station {DROPOFF}"},
+    "zh": {"amr": "运输机器人", "load_arm": f"{PICKUP}站机械臂", "unload_arm": f"{DROPOFF}站机械臂"},
+}
+FIRE_STARTED = {
+    "en": "Fire alert. The {robot} is on fire. The fire robot is on its way.",
+    "zh": "火警。{robot}起火，消防机器人已出动。",
+}
+FIRE_PUT_OUT = {
+    "en": "The fire on the {robot} is out. The fire robot is returning.",
+    "zh": "{robot}的火已扑灭，消防机器人正在返回。",
+}
+
+
+def fire_texts(fire: tuple[str, str]) -> dict[str, str]:
+    """언어 코드별 화재 문장. 에이전트는 대화마다 그 대화의 언어 문장을 말한다."""
+    wording = FIRE_PUT_OUT if fire[1] == "returning" else FIRE_STARTED
+    return {"ko": fire_sentence(fire)} | {code: s.format(robot=FIRE_ROBOTS[code][fire[0]]) for code, s in wording.items()}
+
+
 def amr_on_fire(fire: tuple[str, str] | None) -> bool:
     """AMR이 불타는 중인가(분사가 끝나 복귀 단계면 이미 꺼진 것으로 본다)."""
     return bool(fire) and fire[0] == "amr" and fire[1] in ("dispatched", "spraying")
@@ -392,8 +413,8 @@ async def fire_watch():
     before = None
     while voice_agent.has_sessions():
         fire = robot.fire
-        if text := fire_announcement(before, fire):
-            await voice_agent.say(text)
+        if fire_announcement(before, fire):
+            await voice_agent.say(fire_texts(fire))
         before = fire
         await asyncio.sleep(0.2)
 
@@ -473,6 +494,7 @@ async def start_agent(request):
         output_audio_codec=(body.get("parameters") or {}).get("output_audio_codec"),
         agent_mode=body.get("agentMode", "pipeline"),
         string_uid=bool(body.get("stringUid", False)),
+        language=body.get("language"),  # "en" | "zh" | "ko". 없으면 agent.py의 AGENT_LANGUAGE(기본 en)
     )
     if fire_task is None or fire_task.done():
         fire_task = asyncio.create_task(fire_watch())
