@@ -150,7 +150,7 @@ function toView(s) {
     conn: 'ok',
     connLabel: T.conn.ok,
     where: going
-      ? `${lastAt ? `${lastAt} ` : ''}→ ${s.target}`
+      ? `${lastAt && lastAt !== s.target ? `${lastAt} ` : ''}→ ${s.target}` // 떠났던 곳으로 되돌아갈 때 "A → A"가 되지 않게
       : at || (trip ? `${trip[0].toUpperCase()} → ${trip[1].toUpperCase()}` : lastAt || '-'),
     state: T.state[stateKind],
     stateKind,
