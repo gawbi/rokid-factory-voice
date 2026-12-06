@@ -38,6 +38,19 @@ cd rokid-factory-voice/hud && npm install --install-links --ignore-scripts   # �
 - 심사 기준(확정 전): 아이디어·혁신, 기술적 실행, AI와 하드웨어 활용(AI와 물리 세계를 얼마나 잘 잇는가), 데모 품질, 잠재적 영향.
 - 안내문에 없는 것: 미리 만든 코드를 써도 되는지, 안경을 빌려주는지, 안경용 케이블 규격, 발표 시간.
 
+### 당일 확인한 것 (2026-12-06)
+
+- 장소는 서울 강남구 역삼로 557 제니스타 타워 4층이다. 안경은 현장에서 빌려준다(수량 한정). 상위 3명에게 상이 있다(1등 Rokid 안경과 Agora 크레딧 1,000달러).
+- 주최 측 준비 가이드(Notion)와 공식 예제 `shczhen/rokid-agora-seoul-guide`(`ef644f2`)가 있다. 영어로 말하는 서울 안내원 예제이고 음성, 사진, 자막을 쓴다.
+- 예제는 우리 안경 앱과 같은 SDK(`@yodaos-pkg/agora-aiui-sdk`)로 만들었다. 파일을 비교하니 `session.js`와 `http-backend.js`만 다르다.
+  우리 쪽(`9f9e300`)에는 마이크 대역 설정(`audioProfile`, 기본 `low-bandwidth`)이 더 있고, 예제 쪽에는 사진, 자막, `allowPrivateHttp`(사설 IP로는 HTTP 허용)가 더 있다.
+- 예제에서는 안경이 같은 와이파이의 노트북 백엔드에 `http://<노트북 IP>:8787`로 붙는다. 그래서 우리도 시작 도우미를 맥북에 두고
+  안경이 와이파이로 붙게 할 수 있다. 그러려면 백엔드를 `HOST=0.0.0.0`으로 열어야 하므로 토큰 검사를 먼저 붙인다.
+- 안경에 넣는 길은 AIX로 묶기, AIUI Studio Global에 올려 시험판 만들기, 안드로이드 Hi Rokid 앱으로 안경에 동기화하기 순서다. 가이드는 안드로이드폰을 적는다.
+- 가이드는 Agora CLI(`agora login --region global`, `agora project doctor --feature convoai`)를 쓰고, 양방향 WHIP이 프로젝트에 켜져 있는지
+  현장 Agora 담당자에게 확인하라고 한다. 우리 프로젝트는 11-29에 이미 붙었다.
+- 아직 모르는 것: 미리 만든 코드를 써도 되는지, 발표 형식과 시간, 제출 방법.
+
 ## 1단계 — Agora 음성 에이전트 (브라우저)
 
 `agent/`는 Agora의 [recipe-agent-mcp](https://github.com/AgoraIO-Conversational-AI/recipe-agent-mcp) 예제(MIT, `eb75235` 커밋)를 가져와 고친 것이다.
