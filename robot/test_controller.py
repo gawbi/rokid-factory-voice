@@ -16,6 +16,7 @@ from server import (
     amr_on_fire,
     compose_status,
     drive_command,
+    fire_announcement,
     fire_sentence,
     order_step,
     parse_fire,
@@ -90,6 +91,12 @@ for robot_key in FIRE_NAMES:
             assert summary.split(". ")[0] + "." == alarm, summary
 assert "껐" in fire_sentence(("amr", "returning"))  # 복귀 단계의 첫 문장은 "불을 껐다"는 뜻이다
 assert amr_on_fire(("amr", "spraying")) and not amr_on_fire(("amr", "returning")) and not amr_on_fire(("load_arm", "spraying"))
+# 안경 대화에 먼저 말하는 화재 알림: 불이 난 순간 한 번, 꺼진 순간 한 번. 그 사이와 불이 없을 때는 말하지 않는다.
+said = []
+for before, now in zip([None, None, ("amr", "dispatched"), ("amr", "spraying"), ("amr", "returning")],
+                       [None, ("amr", "dispatched"), ("amr", "spraying"), ("amr", "returning"), None]):
+    said.append(fire_announcement(before, now))
+assert said == [None, fire_sentence(("amr", "dispatched")), None, fire_sentence(("amr", "returning")), None], said
 
 # 주문 한 건: 상자가 실리면 DROPOFF로 출발하고, 내려지면 끝난다. 그 사이에는 기다린다.
 order, went = "pickup", []
