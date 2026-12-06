@@ -1,0 +1,47 @@
+"""안경에 넣을 묶음(.aix)을 만든다.
+
+    python3 tools/pack_glasses.py [출력 파일, 기본 hud-glasses.aix]
+
+우분투 서버의 공개 주소와 토큰을 agent/server/.env.local 의 MCP_ENDPOINT, MCP_TOKEN 에서 읽어
+안경 앱 설정(상태 주소, 시작 도우미 주소, 두 토큰)에 넣는다. 값은 임시 사본에만 넣으므로
+저장소의 hud/config.js 는 localhost 그대로 남는다. 만들어진 묶음에는 토큰이 들어 있으니 공유하지 않는다.
+"""
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "hud-glasses.aix").resolve()
+
+env = {}
+for line in (ROOT / "agent/server/.env.local").read_text().splitlines():
+    if "=" in line and not line.lstrip().startswith("#"):
+        key, value = line.split("=", 1)
+        env[key.strip()] = value.strip().strip("\"'")
+base = env["MCP_ENDPOINT"].removesuffix("/mcp").rstrip("/")
+token = env["MCP_TOKEN"]
+if not base.startswith("https://") or not token:
+    sys.exit("MCP_ENDPOINT 는 https 주소여야 하고 MCP_TOKEN 이 있어야 한다 (agent/server/.env.local)")
+
+with tempfile.TemporaryDirectory() as tmp:
+    app = Path(tmp) / "hud"
+    shutil.copytree(ROOT / "hud", app)  # .aix/agent-id 도 같이 간다: Studio 에서 같은 앱으로 갱신된다
+    config = app / "config.js"
+    text = config.read_text()
+    for name, value in (("statusURL", f"{base}/status"), ("statusToken", token), ("helperURL", base), ("helperToken", token)):
+        text, count = re.subn(rf"({name}:\s*)'[^']*'", lambda m: f"{m.group(1)}'{value}'", text)
+        if count != 1:
+            sys.exit(f"hud/config.js 에서 {name} 을 찾지 못했다")
+    config.write_text(text)
+    subprocess.run(["npx", "-y", "@yodaos-pkg/aix-cli@0.13.0", "pack", str(app), "-o", str(OUT)], check=True)
+
+with zipfile.ZipFile(OUT) as bundle:
+    packed = bundle.read("config.js").decode()
+    names = bundle.namelist()
+assert base in packed and "localhost" not in packed, "묶음의 설정에 공개 주소가 들어가지 않았다"
+assert any(n.startswith("node_modules/@yodaos-pkg/agora-aiui-sdk/") for n in names), "묶음에 음성 SDK 가 없다"
+print(f"{OUT.name}: 파일 {len(names)}개, 접속 주소 {base} (토큰이 들어 있다. 공유하지 않는다)")
