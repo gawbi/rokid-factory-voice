@@ -137,7 +137,8 @@ function toView(s) {
   const step = (now, done) => (ended ? (orderEnd === 'done' ? 'done' : 'off') : now ? 'now' : done ? 'done' : '');
 
   const talk = s.talk || {};
-  const stateKind = s.halted ? 'halt' : going ? 'move' : 'idle';
+  // 운반 로봇에 불이 나면 서버가 그 자리에 세운다. 그때는 대기가 아니라 정지로 보여 준다
+  const stateKind = s.halted || (s.fire && s.fire.robot === 'amr') ? 'halt' : going ? 'move' : 'idle';
   return {
     conn: 'ok',
     connLabel: T.conn.ok,
