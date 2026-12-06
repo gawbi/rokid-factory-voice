@@ -171,9 +171,14 @@ def status_fields(
     order: str | None,
     halted: bool,
     fire: tuple[str, str] | None = None,
+    talk: dict | None = None,
 ) -> dict:
-    """안경 HUD용 상태. 좌표는 넣지 않으므로 이동 중에는 version이 그대로이고, 상태가 바뀔 때만 바뀐다."""
+    """안경 HUD용 상태. 좌표는 넣지 않으므로 이동 중에는 version이 그대로이고, 상태가 바뀔 때만 바뀐다.
+
+    talk: 이 서버가 켠 대화의 자막 {"user": 사용자의 마지막 문장, "agent": 에이전트의 마지막 문장}. 대화가 없으면 None.
+    """
     fields = {
+        "talk": talk,
         "fire": {"robot": fire[0], "name": FIRE_NAMES[fire[0]], "phase": fire[1]} if fire else None,
         "connected": connected,
         "robot_at": at,
@@ -264,6 +269,7 @@ def alarmed(tool):
 
     @functools.wraps(tool)  # 이름, 설명, 인자 타입을 그대로 두어야 MCP 도구 목록이 바뀌지 않는다
     def wrapper(*args, **kwargs):
+        print(f"[TOOL] {time.strftime('%H:%M:%S')} {tool.__name__} {kwargs or ''}", flush=True)  # 음성 시험에서 어떤 도구가 불렸는지 보려고
         text, fire = tool(*args, **kwargs), robot.fire
         return f"{text} {fire_sentence(fire)}" if fire else text
 
@@ -274,6 +280,7 @@ def alarmed(tool):
 @mcp.tool(structured_output=False)
 def get_factory_status() -> str:
     """공장 현황을 한국어로 알려 준다: 로봇 위치와 이동 여부, 주문과 상자 상태, 스테이션별 이상 상황, 로봇 화재와 소방 로봇의 진행."""
+    print(f"[TOOL] {time.strftime('%H:%M:%S')} get_factory_status", flush=True)
     connected = robot.connected()
     at = station_at(*robot.pose[:2]) if connected else None
     return compose_status(connected, at, robot.goal, dict(incidents), robot.cargo, robot.order, robot.fire)
@@ -298,7 +305,8 @@ def move_robot(station: Station) -> str:
 @mcp.tool(
     structured_output=False,
     description=f"주문 한 건을 처리한다: 로봇이 {PICKUP} 스테이션에서 상자를 싣고 {DROPOFF} 스테이션으로 나른다. "
-    "접수만 하고 바로 돌아오며, 진행 상황은 get_factory_status로 확인한다.",
+    "멈춘 주문을 이어 갈 때(\"다시 가\", \"계속해\")도 이것을 부른다: 상자를 싣고 있으면 바로 "
+    f"{DROPOFF} 스테이션으로 간다. 접수만 하고 바로 돌아오며, 진행 상황은 get_factory_status로 확인한다.",
 )
 @alarmed
 def start_order() -> str:
@@ -310,7 +318,7 @@ def start_order() -> str:
         robot.halted = False
         if amr_on_fire(robot.fire):
             return AMR_BURNING
-        if robot.cargo == "loaded":
+        if robot.cargo in ("loaded", "unloading"):  # 멈췄던 주문을 이어 갈 때: 상자가 실려 있거나 내리던 중이면 B를 건너뛴다
             robot.order, robot.goal = "deliver", DROPOFF
             return f"주문을 접수했습니다. 싣고 있던 상자를 {DROPOFF} 스테이션으로 나릅니다."
         robot.order, robot.goal = "pickup", PICKUP
@@ -343,7 +351,7 @@ def current_status() -> dict:
     with robot.lock:
         goal, order, halted = robot.goal, robot.order, robot.halted
     at = station_at(*robot.pose[:2]) if connected else None
-    return status_fields(connected, at, goal, dict(incidents), robot.cargo, order, halted, robot.fire)
+    return status_fields(connected, at, goal, dict(incidents), robot.cargo, order, halted, robot.fire, talk)
 
 
 @mcp.custom_route("/status", methods=["GET"])
@@ -365,6 +373,8 @@ async def status(request):
 WHIP_BASE_URL = os.environ.get("AGORA_WHIP_BASE_URL", "https://ap-webrtc-whip.ap.sd-rtn.com")
 voice_agent = None  # agent.Agent. AGORA_APP_ID가 없어도 로봇 도구는 돌아야 하므로 처음 쓸 때 만든다
 fire_task = None
+talk = None  # 안경 자막. talk_watch가 채운다
+talk_agent = None  # talk을 채우는 대화의 agent_id. 새 대화가 켜지면 그쪽으로 넘어간다
 
 
 def get_voice_agent():
@@ -386,6 +396,36 @@ async def fire_watch():
             await voice_agent.say(text)
         before = fire
         await asyncio.sleep(0.2)
+
+
+def last_lines(contents) -> dict:
+    """Agora 대화 기록(오래된 것부터)에서 사용자와 에이전트의 마지막 문장."""
+    last = {c.role: c.content for c in contents or []}  # 같은 역할은 뒤의 것이 남는다
+    return {"user": last.get("user") or "", "agent": last.get("assistant") or ""}
+
+
+async def talk_watch(agent_id: str, channel: str, agent_uid: int):
+    """대화가 켜져 있는 동안 1초마다 Agora 대화 기록을 읽어 talk에 둔다. 대화가 꺼지면(404) None으로 돌린다."""
+    global talk, talk_agent
+    from agora_agent.agentkit import generate_convo_ai_token
+
+    app = os.environ["AGORA_APP_ID"]
+    token = generate_convo_ai_token(app, os.environ["AGORA_APP_CERTIFICATE"], channel_name=channel, uid=agent_uid)
+    options = {"additional_headers": {"Authorization": "agora token=" + token}}
+    talk_agent, talk = agent_id, {"user": "", "agent": ""}
+    while talk_agent == agent_id:
+        try:
+            history = await voice_agent.client.agents.get_history(app, agent_id, request_options=options)
+        except Exception as e:
+            if getattr(e, "status_code", None) == 404:  # TaskNotFound: 대화가 끝났다
+                break
+            await asyncio.sleep(1)  # 일시 오류는 다음 번에 다시 읽는다
+            continue
+        if talk_agent == agent_id:
+            talk = last_lines(history.contents)
+        await asyncio.sleep(1)
+    if talk_agent == agent_id:
+        talk_agent = talk = None
 
 
 def voice_route(path):
@@ -436,12 +476,17 @@ async def start_agent(request):
     )
     if fire_task is None or fire_task.done():
         fire_task = asyncio.create_task(fire_watch())
+    asyncio.create_task(talk_watch(result["agent_id"], body["channelName"], int(body["rtcUid"])))
     return {"code": 0, "msg": "success", "data": result}
 
 
 @voice_route("/stopAgent")
 async def stop_agent(request):
-    await get_voice_agent().stop((await request.json())["agentId"])
+    global talk, talk_agent
+    agent_id = (await request.json())["agentId"]
+    await get_voice_agent().stop(agent_id)
+    if talk_agent == agent_id:
+        talk_agent = talk = None
     return {"code": 0, "msg": "success"}
 
 

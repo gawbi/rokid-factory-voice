@@ -69,6 +69,8 @@ MCP 도구와 같은 주소와 토큰을 쓰는 읽기 전용 JSON이다. 브라
 
 `fire`는 불이 없으면 `null`이다. `robot`은 `amr`, `load_arm`, `unload_arm` 중 하나이고, `phase`는 `dispatched`(출동) → `spraying`(분사) → `returning`(불 꺼짐, 복귀) 순으로 바뀐다.
 
+`talk`는 안경 자막이다. 이 서버의 `/startAgent`로 켠 대화가 있으면 `{"user": 사용자의 마지막 문장, "agent": 에이전트의 마지막 문장}`이고, 없으면 `null`이다. 대화가 켜져 있는 동안 1초마다 Agora 대화 기록을 읽어 채우며(말이 끝나고 1~3초 뒤), 바뀌면 `version`도 바뀐다.
+
 - `GET /status?since=<version>`은 상태가 바뀌거나 25초가 지날 때까지 기다렸다가 답한다. 받은 `version`을 다음 요청에 넣어 반복하면 변화가 있을 때만 요청이 생긴다.
 - ngrok 무료 플랜은 월 20,000요청이다. 1초 폴링이면 약 5시간 반에 바닥나고, 그러면 같은 터널의 음성 도구도 막힐 수 있다. HUD는 롱폴링으로 읽는다.
 - 브라우저에서 부를 때는 `ngrok-skip-browser-warning` 헤더를 붙인다. 없으면 ngrok 경고 페이지가 온다.
