@@ -18,6 +18,7 @@ from server import (
     drive_command,
     fire_announcement,
     fire_sentence,
+    last_lines,
     order_step,
     parse_fire,
     station_at,
@@ -114,5 +115,14 @@ assert loading["moving"] is False and status_fields(True, None, DROPOFF, {}, "lo
 burning = status_fields(True, PICKUP, None, {}, "loading", "pickup", False, ("load_arm", "dispatched"))
 assert burning["fire"] == {"robot": "load_arm", "name": FIRE_NAMES["load_arm"], "phase": "dispatched"} and burning["version"] != loading["version"]
 assert loading["fire"] is None
+
+# 안경 자막: 대화 기록의 마지막 사용자 말과 에이전트 말. 자막이 바뀌면 version도 바뀌어야 안경의 기다리는 요청이 돌아온다
+from types import SimpleNamespace as Line
+
+said = [Line(role="assistant", content="공장 관제 보조입니다."), Line(role="user", content="주문 시작해"), Line(role="assistant", content="주문을 접수했습니다.")]
+assert last_lines(said) == {"user": "주문 시작해", "agent": "주문을 접수했습니다."}
+assert last_lines(said[:1]) == {"user": "", "agent": "공장 관제 보조입니다."} and last_lines(None) == {"user": "", "agent": ""}
+assert loading["talk"] is None
+assert status_fields(True, PICKUP, None, {}, "loading", "pickup", False, None, last_lines(said))["version"] != loading["version"]
 
 print(f"OK (가장 긴 이동 {slowest:.1f}초)")
