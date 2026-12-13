@@ -1,6 +1,20 @@
-# Rokid × Agora 공장 관제 음성 데모
+# Factory HUD
 
-Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → Isaac Sim.
+**Rokid 안경에 말하면 공장 로봇이 움직인다.** Rokid 안경(음성) → Agora 대화형 AI → MCP 서버 → ROS 2 → NVIDIA Isaac Sim.
+
+**Agora × Rokid Physical AI Hackathon Korea 2위** (2026년 12월 6일, 서울) · 최대 4인 팀전에 1인 출전 · Gwangbin Kim
+
+| 말 한마디로 주문 하나가 끝까지 | 불이 나면 사람이 승인한 뒤에만 출동 |
+| --- | --- |
+| ![말로 주문하자 운반 로봇이 B에서 상자를 싣는 장면. 오른쪽 아래는 안경 화면](docs/demo/order.gif) | ![로봇 팔에 불이 나고, 승인 뒤 소방 로봇이 출동하는 장면](docs/demo/fire.gif) |
+
+![대회장에서 안경에 "멈춰", "A로 돌아와"라고 말하자 로봇 서버가 stop_all, move_robot을 받는 장면](docs/demo/voice.gif)
+
+대회장에서 실제 안경으로 한 대화다. 오른쪽 아래 기록 줄은 로봇 서버가 그때 실제로 받은 명령이다. 로봇 동작은 편집하지 않았고, 이동 구간만 빠르게 돌렸다.
+시연 영상(3분 33초): https://www.youtube.com/watch?v=1l-4XGiMBTY
+
+이름: 프로젝트와 상장 이름은 **Factory HUD**다. 12월 6일에 안경 속 앱 이름을 잠시 Voice Factory로 바꿔서, 안경에서 여는 말은 지금도 "Hi Rokid, open Voice Factory"다.
+
 두 노트북의 코드가 이 저장소에 같이 있다.
 
 - 앞쪽 절반(맥북): 안경 앱과 Agora 에이전트. `agent/`, `hud/`, `tools/`이고 이 README가 설명한다.
