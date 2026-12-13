@@ -1,8 +1,8 @@
-"""공장 MCP 서버. 음성 에이전트의 고수준 명령(도구 5개)을 ROS 2로 옮긴다.
+"""공장 MCP 서버. 음성 에이전트의 고수준 명령(도구 6개)을 ROS 2로 옮긴다.
 
     MCP (streamable HTTP, /mcp)  ->  /cmd_vel 발행, /odom 구독  ->  Isaac Sim 또는 실제 AMR
                                      /work_enable 발행, /cargo 구독  ->  스테이션의 팔(scenario.py)
-                                     /fire 구독                      ->  화재와 소방 로봇(firefighter.py)
+                                     /fire 구독, /fire_dispatch 발행  ->  화재와 소방 로봇(firefighter.py)
     GET /status                  ->  안경 HUD용 JSON (화재 포함)
 
 실행: ROS 2 Jazzy가 source되고 MCP_TOKEN이 설정된 셸에서  .venv/bin/python server.py
@@ -79,7 +79,10 @@ def order_step(order: str | None, cargo: str) -> tuple[str | None, str | None]:
 
 ALL_OK = " 모든 스테이션은 정상입니다."
 FIRE_NAMES = {"amr": "운반 로봇", "load_arm": f"{PICKUP} 스테이션 로봇 팔", "unload_arm": f"{DROPOFF} 스테이션 로봇 팔"}
+BURNING = ("waiting", "dispatched", "spraying")  # 불이 붙어 있는 단계
+FIRE_STATIONS = {"load_arm": PICKUP, "unload_arm": DROPOFF}  # 팔에 불이 나면 그 스테이션이 불난 곳이다
 FIRE_SENTENCES = {
+    "waiting": "{}에 화재가 발생해 소방 로봇이 출동 승인을 기다리고 있습니다.",
     "dispatched": "{}에 화재가 발생해 소방 로봇이 출동했습니다.",
     "spraying": "소방 로봇이 {}의 불을 끄고 있습니다.",
     "returning": "{}의 불을 껐고 소방 로봇이 복귀하고 있습니다.",
@@ -101,6 +104,10 @@ FIRE_ROBOTS = {
     "en": {"amr": "transport robot", "load_arm": f"robot arm at station {PICKUP}", "unload_arm": f"robot arm at station {DROPOFF}"},
     "zh": {"amr": "运输机器人", "load_arm": f"{PICKUP}站机械臂", "unload_arm": f"{DROPOFF}站机械臂"},
 }
+FIRE_WAITING = {
+    "en": "Fire alert. The {robot} is on fire. Shall I send the fire robot?",
+    "zh": "火警。{robot}起火。要派出消防机器人吗？",
+}
 FIRE_STARTED = {
     "en": "Fire alert. The {robot} is on fire. The fire robot is on its way.",
     "zh": "火警。{robot}起火，消防机器人已出动。",
@@ -113,13 +120,18 @@ FIRE_PUT_OUT = {
 
 def fire_texts(fire: tuple[str, str]) -> dict[str, str]:
     """언어 코드별 화재 문장. 에이전트는 대화마다 그 대화의 언어 문장을 말한다."""
-    wording = FIRE_PUT_OUT if fire[1] == "returning" else FIRE_STARTED
+    wording = {"waiting": FIRE_WAITING, "returning": FIRE_PUT_OUT}.get(fire[1], FIRE_STARTED)
     return {"ko": fire_sentence(fire)} | {code: s.format(robot=FIRE_ROBOTS[code][fire[0]]) for code, s in wording.items()}
 
 
 def amr_on_fire(fire: tuple[str, str] | None) -> bool:
     """AMR이 불타는 중인가(분사가 끝나 복귀 단계면 이미 꺼진 것으로 본다)."""
-    return bool(fire) and fire[0] == "amr" and fire[1] in ("dispatched", "spraying")
+    return bool(fire) and fire[0] == "amr" and fire[1] in BURNING
+
+
+def burning_station(fire: tuple[str, str] | None) -> str | None:
+    """팔에 불이 붙어 있는 스테이션. 운반 로봇을 그리로 보내지 않는다."""
+    return FIRE_STATIONS.get(fire[0]) if fire and fire[1] in BURNING else None
 
 
 def fire_announcement(before: tuple[str, str] | None, fire: tuple[str, str] | None) -> str | None:
@@ -146,7 +158,7 @@ def compose_status(
     incidents: {"B": "정체"} 처럼 이상이 있는 스테이션만 담긴다.
     cargo: empty(빈 차), loading(팔이 싣는 중), loaded(상자를 실음), unloading(팔이 내리는 중).
     order: 처리 중인 주문의 단계(pickup, deliver). 주문이 없으면 None.
-    fire: (불난 로봇, 단계) 화재가 진행 중이면. 로봇은 FIRE_NAMES의 키, 단계는 dispatched, spraying, returning.
+    fire: (불난 로봇, 단계) 화재가 진행 중이면. 로봇은 FIRE_NAMES의 키, 단계는 waiting, dispatched, spraying, returning.
     규칙: 좌표, 숫자, JSON을 넣지 않는다. 귀로 한 번 듣고 이해되는 길이로.
     """
     # 화재는 가장 급하므로 맨 앞에 말한다.
@@ -230,11 +242,13 @@ class Robot(Node):
         self.halted = False  # stop_all 이후 True. 다음 이동이나 주문 명령이 풀어 준다
         self.cargo = "empty"
         self.fire: tuple[str, str] | None = None
+        self.approved = False  # 사용자가 소방 로봇 출동을 승인했다(dispatch_fire_robot). 불이 waiting을 벗어나면 꺼진다
         self.pose: tuple[float, float, float] | None = None  # x, y, yaw
         self.pose_time = float("-inf")
         self.pub = self.create_publisher(Twist, "/cmd_vel", 10)
         # 팔과 컨베이어의 작업 허가. /cmd_vel과 같은 이유로 20Hz로 계속 내고, 끊기면 그쪽이 선다.
         self.enable_pub = self.create_publisher(Bool, "/work_enable", 10)
+        self.dispatch_pub = self.create_publisher(String, "/fire_dispatch", 10)
         self.create_subscription(Odometry, "/odom", self.on_odom, 10)
         self.create_subscription(String, "/cargo", lambda msg: setattr(self, "cargo", msg.data), 10)
         self.create_subscription(String, "/fire", lambda msg: setattr(self, "fire", parse_fire(msg.data)), 10)
@@ -263,8 +277,12 @@ class Robot(Node):
                 if cmd.linear.x == 0.0 and cmd.angular.z == 0.0:
                     self.goal = None  # 도착
             enable = not self.halted
+            self.approved = self.approved and bool(self.fire) and self.fire[1] == "waiting"
+            go = self.approved
         self.pub.publish(cmd)
         self.enable_pub.publish(Bool(data=enable))
+        if go:  # /cmd_vel처럼 계속 낸다: 소방 로봇이 출동 단계로 넘어갈 때까지
+            self.dispatch_pub.publish(String(data="go"))
 
 
 robot: Robot  # main()에서 만든다
@@ -292,6 +310,8 @@ def alarmed(tool):
     def wrapper(*args, **kwargs):
         print(f"[TOOL] {time.strftime('%H:%M:%S')} {tool.__name__} {kwargs or ''}", flush=True)  # 음성 시험에서 어떤 도구가 불렸는지 보려고
         text, fire = tool(*args, **kwargs), robot.fire
+        if robot.approved:  # 방금 출동이 승인됐다: 아직 waiting으로 보이므로 "승인을 기다린다"는 문장을 붙이지 않는다
+            return text
         return f"{text} {fire_sentence(fire)}" if fire else text
 
     return wrapper
@@ -314,6 +334,11 @@ def move_robot(station: Station) -> str:
     if not robot.connected():
         return "로봇과 연결되지 않아 출발할 수 없습니다."
     with robot.lock:
+        if burning_station(robot.fire) == station:
+            if robot.fire[1] == "waiting":  # 불난 곳으로 "보내"라는 말은 소방 로봇을 보내라는 승인으로 듣는다
+                robot.approved, robot.halted = True, False
+                return f"{station} 스테이션은 불이 나 있어 운반 로봇 대신 소방 로봇을 출동시켰습니다."
+            return f"{station} 스테이션에 불이 나 있어 운반 로봇을 보낼 수 없습니다."
         robot.halted, robot.order = False, None  # 멈춰 있던 소방 로봇도 이 명령으로 다시 움직인다
         if amr_on_fire(robot.fire):
             return AMR_BURNING
@@ -336,6 +361,8 @@ def start_order() -> str:
     with robot.lock:
         if robot.order:
             return "이미 주문을 처리하고 있습니다."
+        if station := burning_station(robot.fire):
+            return f"{station} 스테이션에 불이 나 있어 지금은 주문을 시작할 수 없습니다."
         robot.halted = False
         if amr_on_fire(robot.fire):
             return AMR_BURNING
@@ -354,6 +381,21 @@ def stop_all() -> str:
         robot.goal = robot.order = None
         robot.halted = True
     return "모든 로봇을 정지시켰습니다."
+
+
+@mcp.tool(structured_output=False)
+def dispatch_fire_robot() -> str:
+    """화재 알림 뒤 사용자가 승인하면("출동시켜", "보내", "불 꺼", "yes", "send it") 소방 로봇을 출동시킨다. 소방 로봇은 이 승인이
+    있어야 움직인다. 불이 없거나 이미 출동했으면 지금 상태를 알려 준다. 불과 관련해 move_robot이나 set_incident를 부르지 않는다."""
+    print(f"[TOOL] {time.strftime('%H:%M:%S')} dispatch_fire_robot", flush=True)
+    with robot.lock:
+        fire = robot.fire
+        if not fire:
+            return "지금은 화재가 없습니다."
+        if fire[1] != "waiting":
+            return fire_sentence(fire)
+        robot.approved, robot.halted = True, False  # 정지 중이었어도 승인하면 소방 로봇이 움직인다
+    return "소방 로봇을 출동시켰습니다."
 
 
 @mcp.tool(structured_output=False)

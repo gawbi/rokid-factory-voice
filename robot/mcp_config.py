@@ -5,7 +5,7 @@ from agora_agent.agentkit import McpServerConfig
 
 # A name here that the server does not expose hangs the agent silently:
 # check against tools/list before changing.
-FACTORY_TOOLS = ["get_factory_status", "move_robot", "start_order", "stop_all", "set_incident"]
+FACTORY_TOOLS = ["get_factory_status", "move_robot", "start_order", "stop_all", "dispatch_fire_robot", "set_incident"]
 
 
 def build_mcp_servers(

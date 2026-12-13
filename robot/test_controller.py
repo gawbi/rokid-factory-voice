@@ -14,6 +14,7 @@ from server import (
     FIRE_NAMES,
     MAX_W,
     amr_on_fire,
+    burning_station,
     compose_status,
     drive_command,
     fire_announcement,
@@ -85,7 +86,7 @@ assert parse_fire("C:spraying") is None and parse_fire("amr:burning") is None
 assert set(FIRE_NAMES) == set(FIRE_ROBOTS)  # 시뮬레이터가 보내는 이름과 서버가 아는 이름이 같다
 # 맥북과의 약속: 불이 난 동안 summary의 첫 문장(". "으로 자른 것)이 곧 화재 문장이다. 맥북은 이것을 Agora speak로 말한다.
 for robot_key in FIRE_NAMES:
-    for phase in ("dispatched", "spraying", "returning"):
+    for phase in ("waiting", "dispatched", "spraying", "returning"):
         alarm = fire_sentence((robot_key, phase))
         assert alarm.endswith(".") and ". " not in alarm, alarm
         for incidents_case in ({}, {"B": "정체"}):
@@ -99,6 +100,16 @@ for before, now in zip([None, None, ("amr", "dispatched"), ("amr", "spraying"), 
                        [None, ("amr", "dispatched"), ("amr", "spraying"), ("amr", "returning"), None]):
     said.append(fire_announcement(before, now))
 assert said == [None, fire_sentence(("amr", "dispatched")), None, fire_sentence(("amr", "returning")), None], said
+# 확인 뒤 출동: 불이 나면 승인을 기다린다고 한 번 말하고, 승인되어 출동할 때는 말하지 않는다(도구 응답이 대신 말한다).
+waits = [None, ("load_arm", "waiting"), ("load_arm", "dispatched"), ("load_arm", "spraying"), ("load_arm", "returning"), None]
+assert [bool(fire_announcement(a, b)) for a, b in zip(waits, waits[1:])] == [True, False, False, True, False]
+assert parse_fire("unload_arm:waiting") == ("unload_arm", "waiting") and "승인" in fire_sentence(("unload_arm", "waiting"))
+assert amr_on_fire(("amr", "waiting"))  # 승인을 기다리는 동안에도 불붙은 AMR은 서 있는다
+# 불난 스테이션: 팔에 불이 붙어 있는 동안만. 꺼져서 복귀 중이거나 AMR이 타는 것은 스테이션이 아니다.
+assert burning_station(("load_arm", "waiting")) == PICKUP and burning_station(("unload_arm", "spraying")) == DROPOFF
+assert burning_station(("load_arm", "returning")) is None and burning_station(("amr", "spraying")) is None and burning_station(None) is None
+asked = fire_texts(("unload_arm", "waiting"))
+assert asked["en"] == f"Fire alert. The robot arm at station {DROPOFF} is on fire. Shall I send the fire robot?" and asked["ko"] == fire_sentence(("unload_arm", "waiting"))
 
 # 주문 한 건: 상자가 실리면 DROPOFF로 출발하고, 내려지면 끝난다. 그 사이에는 기다린다.
 order, went = "pickup", []
@@ -131,5 +142,14 @@ started, put_out = fire_texts(("amr", "dispatched")), fire_texts(("unload_arm", 
 assert set(started) == {"ko", "en", "zh"} and started["ko"] == fire_sentence(("amr", "dispatched"))
 assert started["en"] == "Fire alert. The transport robot is on fire. The fire robot is on its way.", started["en"]
 assert put_out["en"] == f"The fire on the robot arm at station {DROPOFF} is out. The fire robot is returning." and DROPOFF in put_out["zh"]
+
+# 에이전트의 도구 허용 목록은 서버의 도구 목록과 같아야 한다. 빠진 도구는 에이전트가 부르지 못하고(2026-12-06 14:15에 겪음),
+# 서버에 없는 이름이 있으면 에이전트가 조용히 멈춘다.
+import asyncio
+
+from mcp_config import FACTORY_TOOLS
+from server import mcp
+
+assert set(FACTORY_TOOLS) == {tool.name for tool in asyncio.run(mcp.list_tools())}, FACTORY_TOOLS
 
 print(f"OK (가장 긴 이동 {slowest:.1f}초)")

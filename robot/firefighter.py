@@ -1,7 +1,9 @@
 """화재 연출 (sim.py가 불러 쓴다). 버튼으로 로봇 하나에 불을 내면 Spot이 소화기를 메고 출동해 끄고 돌아온다.
 
   불 내기: Isaac Sim 창의 "Fire" 패널 버튼, 또는 /fire_alarm (std_msgs/String, 데이터 "amr"|"load_arm"|"unload_arm")
-  알리기:  /fire (std_msgs/String) 발행. "none" 또는 "<로봇>:<단계>", 단계는 dispatched -> spraying -> returning
+  알리기:  /fire (std_msgs/String) 발행. "none" 또는 "<로봇>:<단계>", 단계는 waiting -> dispatched -> spraying -> returning
+  출동:    불이 나면 Spot은 waiting 단계에서 사람의 승인을 기다린다. /fire_dispatch (std_msgs/String, 내용 무관)나
+           패널의 "Dispatch fire robot" 버튼이 오면 출동한다.
   불난 로봇: 팔은 불이 꺼질 때까지 그 자세로 멈춘다. AMR이 불타면 두 팔이 다 멈추고, AMR은 서버가 세운다.
   정지:    scenario의 작업 허가가 끊기면(stop_all) Spot도 그 자리에 선다. 불은 계속 탄다.
 
@@ -26,7 +28,7 @@ from scenario import ARM_LOAD, ARM_UNLOAD, PEDESTAL
 BUTTONS = {"amr": "AMR", "load_arm": f"Arm {PICKUP}", "unload_arm": f"Arm {DROPOFF}"}
 # 불이 난 동안 멈출 팔. AMR이 불타면 그 위로 상자를 싣거나 내리지 않게 둘 다 멈춘다.
 PAUSE = {"amr": {"Load", "Unload"}, "load_arm": {"Load"}, "unload_arm": {"Unload"}}
-BURNING = ("dispatched", "spraying")
+BURNING = ("waiting", "dispatched", "spraying")
 
 APPROACH_M = 1.2  # 불 중심에서 이만큼 떨어져 멈추고 분사한다
 SPRAY_S = 6.0  # 분사 시간(시뮬레이션 시간). 이 동안 불의 연료를 0으로 줄인다
@@ -107,21 +109,23 @@ class Firefighter:
 
         self.target = None  # 불이 난 로봇(FIRE_ROBOTS 중 하나)
         self.amr = None  # AMR 몸통. Play 이후에 잡는다
-        self.phase = None  # dispatched | spraying | returning
+        self.phase = None  # waiting | dispatched | spraying | returning
         self.sprayed = 0.0
         self.command = np.zeros(3, dtype=np.float32)
         self.ready = False
         self.frame = 0
         self.pub = scenario.node.create_publisher(String, "/fire", 10)
         scenario.node.create_subscription(String, "/fire_alarm", lambda msg: self.ignite(msg.data.strip()), 10)
+        scenario.node.create_subscription(String, "/fire_dispatch", lambda msg: self.dispatch(), 10)
 
-        self.window = ui.Window("Fire", width=260, height=120)
+        self.window = ui.Window("Fire", width=260, height=160)
         with self.window.frame:
             with ui.VStack(spacing=6):
                 self.label = ui.Label("No fire", height=24)
                 with ui.HStack(spacing=6):
                     for name, label in BUTTONS.items():
                         ui.Button(f"Fire: {label}", clicked_fn=lambda n=name: self.ignite(n))
+                ui.Button("Dispatch fire robot", clicked_fn=self.dispatch)  # 음성 승인이 안 될 때 운영자가 누른다
 
     def fire_point(self, target):
         """불의 발생원 위치. 발생원을 몸체 안에 묻어 두면 불꽃이 몸체 위로만 보인다."""
@@ -139,7 +143,12 @@ class Firefighter:
         self.emitter.GetAttribute("radius").Set(10 * FIRE_K if target == "amr" else 8 * FIRE_K)
         self.emitter.GetAttribute("fuel").Set(self.fuel)
         self.emitter.GetAttribute("enabled").Set(True)
-        self.target, self.phase, self.sprayed = target, "dispatched", 0.0
+        self.target, self.phase, self.sprayed = target, "waiting", 0.0  # Spot은 승인이 올 때까지 대기 위치에 있는다
+
+    def dispatch(self):
+        """사람의 출동 승인(/fire_dispatch나 패널 버튼). 승인을 기다리는 불이 있을 때만 듣는다."""
+        if self.phase == "waiting":
+            self.phase = "dispatched"
 
     def on_physics_step(self, dt, _context):
         self.spot.step(dt, self.command)

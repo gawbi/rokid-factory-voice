@@ -3,7 +3,7 @@
 Agora 대화형 AI가 호출하는 MCP 서버. 고수준 명령을 ROS 2로 옮겨 Isaac Sim 속 공장을 움직인다.
 
 ```
-Agora 클라우드 ─HTTPS─▶ ngrok ─▶ server.py (MCP 도구 5개)
+Agora 클라우드 ─HTTPS─▶ ngrok ─▶ server.py (MCP 도구 6개)
                                    │ /cmd_vel, /work_enable ▼   ▲ /odom, /cargo
                                  sim.py (Isaac Sim 6.2: 창고 + AMR + 스테이션 A·B·C + 팔 2대)
 ```
@@ -18,7 +18,9 @@ Agora 클라우드 ─HTTPS─▶ ngrok ─▶ server.py (MCP 도구 5개)
 
 팔은 AMR이 그 스테이션에 서 있기만 하면 일한다. 그래서 `move_robot("B")`로 보내도 상자가 실린다.
 
-- **로봇 화재**: Isaac Sim 창의 `Fire` 패널에서 `Fire: AMR`, `Fire: Arm B`, `Fire: Arm C` 중 하나를 누르면 그 로봇에 불이 난다. 소화기를 멘 Spot이 대기 위치에서 출동해 분사하고, 불이 꺼지면 돌아온다. 불은 한 번에 하나다.
+- **로봇 화재**: Isaac Sim 창의 `Fire` 패널에서 `Fire: AMR`, `Fire: Arm B`, `Fire: Arm C` 중 하나를 누르면 그 로봇에 불이 난다. 소화기를 멘 Spot은 사람의 승인을 기다린다. 승인이 오면 대기 위치에서 출동해 분사하고, 불이 꺼지면 돌아온다. 불은 한 번에 하나다.
+  - 승인하는 길은 셋이다: 음성("출동시켜", "Yes, send it" → `dispatch_fire_robot`), 안경 다리 누르기(앱이 같은 도구를 부른다), `Fire` 패널의 `Dispatch fire robot` 버튼. 터미널에서는 `./call.sh dispatch_fire_robot`.
+  - 팔에 불이 붙어 있는 동안 그 스테이션으로 가는 `move_robot`과 `start_order`는 거절된다.
   - AMR에 불이 나면 AMR이 그 자리에 서고 주문이 취소된다. 불이 꺼질 때까지 `move_robot`, `start_order`는 거절된다.
   - 팔에 불이 나면 그 팔만 그 자세로 멈췄다가 불이 꺼지면 하던 일을 이어서 한다.
   - 터미널에서 같은 일을 하려면: `ros2 topic pub --once /fire_alarm std_msgs/msg/String "{data: amr}"` (`load_arm`, `unload_arm`)
@@ -53,6 +55,7 @@ Ctrl-C 한 번, 또는 Isaac Sim 창을 닫으면 전부 꺼진다. 켜 둔 동�
 | `move_robot(station)` | `A` `B` `C` | B 스테이션으로 출발했습니다. (이동은 뒤에서 계속된다. 진행 중인 주문은 취소된다) |
 | `start_order()` | | 주문을 접수했습니다. 로봇이 B 스테이션에서 상자를 싣고 C 스테이션으로 나릅니다. |
 | `stop_all()` | | 모든 로봇을 정지시켰습니다. (AMR과 팔, 컨베이어가 그 자리에서 선다. 주문은 취소된다) |
+| `dispatch_fire_robot()` | | 소방 로봇을 출동시켰습니다. (승인을 기다리는 불이 없으면 "지금은 화재가 없습니다."나 지금 단계 문장으로 답한다) |
 | `set_incident(station, kind)` | `A` `B` `C`, `정체` `고장` `정상` | B 스테이션에 정체 상황을 표시했습니다. (`정상`은 해제) |
 
 `stop_all` 뒤에는 `move_robot`이나 `start_order`를 부르면 다시 움직인다. 멈춘 팔은 하던 동작을 이어서 한다.
@@ -67,7 +70,7 @@ MCP 도구와 같은 주소와 토큰을 쓰는 읽기 전용 JSON이다. 브라
  "summary": "소방 로봇이 B 스테이션 로봇 팔의 불을 끄고 있습니다. B 스테이션에서 로봇 팔이 상자를 싣고 있습니다.", "version": "..."}
 ```
 
-`fire`는 불이 없으면 `null`이다. `robot`은 `amr`, `load_arm`, `unload_arm` 중 하나이고, `phase`는 `dispatched`(출동) → `spraying`(분사) → `returning`(불 꺼짐, 복귀) 순으로 바뀐다.
+`fire`는 불이 없으면 `null`이다. `robot`은 `amr`, `load_arm`, `unload_arm` 중 하나이고, `phase`는 `waiting`(승인 대기) → `dispatched`(출동) → `spraying`(분사) → `returning`(불 꺼짐, 복귀) 순으로 바뀐다.
 
 `talk`는 안경 자막이다. 이 서버의 `/startAgent`로 켠 대화가 있으면 `{"user": 사용자의 마지막 문장, "agent": 에이전트의 마지막 문장}`이고, 없으면 `null`이다. 대화가 켜져 있는 동안 1초마다 Agora 대화 기록을 읽어 채우며(말이 끝나고 1~3초 뒤), 바뀌면 `version`도 바뀐다.
 
@@ -87,7 +90,7 @@ MCP 도구와 같은 주소와 토큰을 쓰는 읽기 전용 JSON이다. 브라
 
 - `.env`에 `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`가 있어야 한다. 없어도 로봇 도구는 그대로 돈다.
 - 에이전트는 Agora 관리형 LLM·음성인식(`ko-KR`)·음성합성을 쓰고, 도구는 이 서버의 `/mcp`를 부른다.
-- 이 서버가 켠 대화에는 화재가 나고 꺼지는 순간 에이전트가 먼저 말한다(Agora speak). 맥북 브라우저로 켠 대화에는 맥북이 같은 일을 한다.
+- 이 서버가 켠 대화에는 화재가 나는 순간(출동할지 묻는다)과 꺼지는 순간 에이전트가 먼저 말한다(Agora speak). 맥북 브라우저로 켠 대화에는 맥북이 같은 일을 한다.
 - `whip.py`, `agent.py`, `mcp_config.py`는 맥북 `agent/server/src/`의 사본이다(`ca2a63f`). 고칠 때는 맥북 쪽과 함께 고친다.
 
 ## 터미널에서 확인
@@ -122,7 +125,7 @@ URL=https://<공개 주소>/mcp ./call.sh start_order      # 공개 주소로
 - `name`은 영문과 숫자만 된다.
 - Agora는 에이전트를 시작할 때 도구 목록을 가져간다. `./run.sh`를 먼저 켠다.
 - `enable_tools`가 빠지면 오류 없이 도구가 호출되지 않는다.
-- 도구가 다섯 개가 됐다. `allowed_tools`로 도구를 골라 쓰고 있다면 `start_order`를 추가한다. 기존 네 도구의 이름과 인자는 그대로다.
+- 도구가 여섯 개가 됐다. `allowed_tools`로 도구를 골라 쓰고 있다면 `start_order`와 `dispatch_fire_robot`을 추가한다. 기존 도구의 이름과 인자는 그대로다.
 - 맥북의 Agora 예제 앱이 같은 ngrok 계정으로 터널을 띄우면 주소를 빼앗긴다(아래 표의 `ERR_NGROK_334`).
 
 ## 파일
@@ -154,7 +157,7 @@ URL=https://<공개 주소>/mcp ./call.sh start_order      # 공개 주소로
 
 - AMR은 직선으로 간다. 장애물 회피가 없으므로 스테이션을 옮길 때는 사이에 물체가 없게 한다.
 - Spot도 직선으로 간다. AMR이 지나가는 길을 가로지를 수 있어서, 둘이 동시에 그 지점을 지나면 부딪힐 수 있다.
-- `stop_all` 뒤에는 Spot도 멈춰 있다가 `move_robot`이나 `start_order`가 들어와야 다시 움직인다. 불은 그동안 계속 탄다.
+- `stop_all` 뒤에는 Spot도 멈춰 있다가 `move_robot`, `start_order`, `dispatch_fire_robot`이 들어와야 다시 움직인다. 불은 그동안 계속 탄다.
 - 상자는 물리로 집지 않는다. 팔 끝과 AMR에 위치를 붙여 옮기는 연출이라 놓치지 않는 대신, 실제 파지 검증은 아니다.
 - 시뮬레이션 속도는 프레임 속도를 따라간다. 프레임이 높으면 로봇도 빨리 움직인다.
 - 서버가 비정상 종료하면 AMR은 마지막 속도로 계속 간다(팔은 0.5초 안에 선다). 실제 로봇에는 로봇 쪽 `cmd_vel` 타임아웃이 필요하다.
