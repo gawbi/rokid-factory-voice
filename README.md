@@ -163,7 +163,7 @@ ngrok http 8000
   음성인식 ARES, 음성합성 OpenAI `tts-1`(alloy), 아시아 지역. 로봇 서버의 응답은 언제나 한국어라서 영어와 중국어 지침은 뜻을 옮겨 말하게 한다
 - `web/src/components/` — 화면 위쪽에 "말끝→응답" 시간 표시
 
-테스트: `cd agent/server && venv/bin/python -m pytest tests -q`
+테스트: `cd agent/server && venv/bin/python -m pytest tests -q` (36개. Agora 키, 안경, 로봇 없이 돈다. 푸시마다 GitHub Actions가 같은 테스트를 돌린다: [![test](https://github.com/gawbi/rokid-factory-voice/actions/workflows/test.yml/badge.svg)](https://github.com/gawbi/rokid-factory-voice/actions/workflows/test.yml))
 
 ### 말끝 → 응답 시작 시간
 
