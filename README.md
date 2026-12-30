@@ -13,6 +13,8 @@ Rokid 안경에 말하면 공장 로봇이 움직인다. 안경에 한 말은 Ag
 대회장에서 실제 안경으로 한 대화다. 오른쪽 아래 기록 줄은 로봇 서버가 그때 실제로 받은 명령이다. 로봇 동작은 편집하지 않았고, 이동 구간만 빠르게 돌렸다.
 시연 영상(3분 33초): https://www.youtube.com/watch?v=1l-4XGiMBTY
 
+요약 영상(72초): https://youtu.be/sJFBdUTT2vU
+
 프로젝트와 상장 이름은 Factory HUD다. 12월 6일에 안경 속 앱 이름을 잠시 Voice Factory로 바꿔서, 안경에서 여는 말은 지금도 "Hi Rokid, open Voice Factory"다.
 
 ![포스터. 안경에 한 말은 Agora를 거쳐 GPU 노트북의 Isaac Sim 로봇을 움직이고, 로봇 상태는 Agora를 거치지 않고 안경 화면으로 돌아온다](docs/poster.png)
